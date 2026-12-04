@@ -15,6 +15,12 @@ class Settings(BaseSettings):
     planner_model: str = Field(default="claude-sonnet-4-6")
     classifier_model: str = Field(default="claude-haiku-4-5-20251001")
 
+    # Authoring backend routing per step: "api" | "acp" | "headless-claude".
+    # Only "api" exists until Phase 3 (see docs/features/coding-agent-backend.md).
+    authoring_plan_backend: str = Field(default="api")
+    authoring_generate_backend: str = Field(default="api")
+    authoring_heal_backend: str = Field(default="api")
+
     # Database
     database_url: str = Field(
         default="postgresql+asyncpg://postgres:postgres@localhost:5432/agent_testing"
