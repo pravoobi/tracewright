@@ -308,10 +308,11 @@ async def generate_card_test(
     from backend.src.agents.generator.codegen import (
         UnsafeGeneratedCodeError,
         assumed_setup_entries,
-        generate_test_file,
         rebase_scaffold_imports,
         safe_filename,
     )
+    from backend.src.authoring.router import get_backend
+    from backend.src.authoring.types import BackendUnavailableError, GenerateInput
     from sqlalchemy import update
 
     card = await session.get(TestCard, uuid.UUID(card_id))
@@ -385,7 +386,15 @@ async def generate_card_test(
     }
 
     try:
-        code = await generate_test_file(test_card_dict, registry, tenant_id=tenant_id)
+        backend = get_backend("generate")
+    except BackendUnavailableError as exc:
+        raise HTTPException(status_code=501, detail=str(exc))
+    try:
+        code = (
+            await backend.generate(
+                GenerateInput(tenant_id=tenant_id, test_card=test_card_dict, registry=registry)
+            )
+        ).value
     except UnsafeGeneratedCodeError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     locator_strategy = _infer_locator_strategy(code, registry)
