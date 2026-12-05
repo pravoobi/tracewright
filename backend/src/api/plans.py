@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.src.agents.planner import persist_plan
 from backend.src.auth.api_key import require_tenant_access
+from backend.src.authoring.acp.errors import AcpError, acp_status
 from backend.src.authoring.router import get_backend
 from backend.src.authoring.types import BackendUnavailableError, PlanInput
 from backend.src.db.models import TestCard
@@ -64,15 +65,18 @@ async def generate_plan(
         backend = get_backend("plan")
     except BackendUnavailableError as exc:
         raise HTTPException(status_code=501, detail=str(exc))
-    result = await backend.plan(
-        PlanInput(
-            session=session,
-            tenant_id=tenant_id,
-            feature_area=body.feature_area,
-            doc_version=body.doc_version,
-            top_k=body.top_k,
+    try:
+        result = await backend.plan(
+            PlanInput(
+                session=session,
+                tenant_id=tenant_id,
+                feature_area=body.feature_area,
+                doc_version=body.doc_version,
+                top_k=body.top_k,
+            )
         )
-    )
+    except AcpError as exc:
+        raise HTTPException(status_code=acp_status(exc), detail=str(exc))
     plan = result.value
     card_ids = await persist_plan(session, tenant_id=tenant_id, plan=plan)
     return {

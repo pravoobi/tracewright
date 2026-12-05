@@ -311,6 +311,7 @@ async def generate_card_test(
         rebase_scaffold_imports,
         safe_filename,
     )
+    from backend.src.authoring.acp.errors import AcpError, acp_status
     from backend.src.authoring.router import get_backend
     from backend.src.authoring.types import BackendUnavailableError, GenerateInput
     from sqlalchemy import update
@@ -389,14 +390,26 @@ async def generate_card_test(
         backend = get_backend("generate")
     except BackendUnavailableError as exc:
         raise HTTPException(status_code=501, detail=str(exc))
+    # Agent backends also need the environment to use their live-app tools.
+    env_url = None
+    if body and body.environment_id:
+        env = await session.get(Environment, uuid.UUID(body.environment_id))
+        if env is not None and str(env.tenant_id) == tenant_id:
+            env_url = env.url
     try:
         code = (
             await backend.generate(
-                GenerateInput(tenant_id=tenant_id, test_card=test_card_dict, registry=registry)
+                GenerateInput(
+                    tenant_id=tenant_id, test_card=test_card_dict, registry=registry,
+                    environment_id=body.environment_id if body and env_url else None,
+                    base_url=env_url,
+                )
             )
         ).value
     except UnsafeGeneratedCodeError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+    except AcpError as exc:
+        raise HTTPException(status_code=acp_status(exc), detail=str(exc))
     locator_strategy = _infer_locator_strategy(code, registry)
     locator_suggestions = _collect_suggestions(code, registry)
 
