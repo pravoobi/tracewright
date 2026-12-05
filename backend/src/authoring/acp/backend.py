@@ -124,7 +124,7 @@ class AcpBackend:
     async def describe(self) -> BackendInfo:
         name, version = self._pin() or ("", "")
         agent = AgentInfo(name=name or self._s.agent_command, version=version or "unknown")
-        return BackendInfo(backend="acp", auth_mode=detect_auth_mode(), agent=agent)
+        return BackendInfo(backend="acp", auth_mode=detect_auth_mode(self._child_env()), agent=agent)
 
     async def plan(self, input: PlanInput) -> StepResult[TestPlan]:
         from backend.src.knowledge.retrieval import retrieve_for_planning
@@ -176,6 +176,14 @@ class AcpBackend:
                 return head, version
         return None
 
+    def _child_env(self) -> dict[str, str]:
+        """The environment the agent process gets, built explicitly: auth mode and the
+        provenance that records it are computed from THIS, not from our own process."""
+        env = dict(os.environ)
+        if not self._s.pass_api_key_to_agent:
+            env.pop("ANTHROPIC_API_KEY", None)
+        return env
+
     def _agent_argv(self) -> list[str]:
         return self._argv or protocol.resolve_command(self._s.agent_command, self._s.agent_args)
 
@@ -206,7 +214,8 @@ class AcpBackend:
         transcript = run_dir / "transcript.jsonl"
         counters = _Counters()
         started = _now()
-        auth_mode = detect_auth_mode()
+        child_env = self._child_env()
+        auth_mode = detect_auth_mode(child_env)
 
         qa_env = {"QA_TOOLS_STEP": step, "QA_TOOLS_RUN_DIR": str(run_dir), "QA_TOOLS_TENANT_ID": tenant_id}
         if environment_id:
@@ -249,7 +258,7 @@ class AcpBackend:
 
         conn = protocol.AcpConnection(
             self._agent_argv(), transcript_path=transcript, on_request=on_request,
-            on_notification=on_notification, cwd=str(run_dir),
+            on_notification=on_notification, cwd=str(run_dir), env=child_env,
         )
         self._active.add(conn)
         agent_info: dict[str, Any] = {}
