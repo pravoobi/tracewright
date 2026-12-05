@@ -17,6 +17,12 @@ class AuthoringSettings(BaseSettings):
     #   all   = every backend, off = never.
     cache: Literal["agent", "all", "off"] = "agent"
 
+    # Who runs the agent (spec §3). `local` = a developer's own machine and their own
+    # logged-in CLI. `server` = a team-serving server or CI job: only an API key,
+    # Bedrock or Vertex is allowed, never one person's subscription. `qa doctor`
+    # fails `server` + local_user_cli.
+    deployment: Literal["local", "server"] = "local"
+
 
 authoring_settings = AuthoringSettings()
 

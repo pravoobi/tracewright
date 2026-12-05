@@ -220,6 +220,27 @@ Checks, each with pass / warn / fail and a fix hint:
 - `qa-tools` MCP server starts and lists its tools
 - `--json` output for CI preflight
 
+**As built (Phase 5).** Run with `uv run python -m backend.src.cli doctor [--json]` (the backend is not an
+installed package yet, so there is no `qa` console script). Exit code 1 if any check fails; warnings exit 0.
+Package: `backend/src/doctor/`.
+- **No model call, verified against adapter 0.114.0** (SPIKES.md §9): login comes from the adapter's
+  `auth/status` request; the MCP tool set comes from sending the adapter's own `/mcp` command, which it answers
+  locally with each server's state and tool count (0 tokens). `/mcp` is Claude-adapter specific, so it is sent only
+  to `@agentclientprotocol/claude-agent-acp`; any other agent gets a `warn` (it would be a model prompt). If the
+  adapter ever starts spending tokens on `/mcp`, the check warns and stops trusting it.
+- **What it cannot check**: that built-in tools (Write/Bash) are gone. That needs a model, so it stays covered by
+  the `session/new` contract test (`tools: []` + `strict-mcp-config`). Doctor does check that **only** `qa-tools`
+  is visible to the agent with exactly its 8 tools, which proves `strict-mcp-config` is taking effect.
+- **Server mode** is a new setting, `AUTHORING_DEPLOYMENT=local|server` (default `local`). `server` +
+  `local_user_cli` fails. The auth mode is computed from the agent's child env, so a key that is only in `.env`
+  and is withheld from the agent (the default) correctly counts as `local_user_cli`; the CLI loads `.env` the
+  way the server does (litellm) so doctor sees what the server sees.
+- Warnings: key passed to the agent in `local` mode (bills the key, not the plan); `pass_api_key_to_agent`
+  on with no key set; adapter version differs from the pin.
+- Doctor never prints the account email/organization that `auth/status` returns.
+- ACP, `qa-tools` and login checks run only when a step is routed to `acp`.
+
+
 ### 4.7 `qa mcp` (developer server)
 
 A stdio MCP server for people working in Claude Code / Codex / Cursor. Tools:
