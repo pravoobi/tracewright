@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import axios from "axios";
 import { useTenantId } from "../auth";
 import AssumedSetupBadge, { SetupEntry } from "../components/AssumedSetupBadge";
+import ProvenanceBadge, { CardProvenance } from "../components/ProvenanceBadge";
 
 const API = import.meta.env.VITE_API_URL || "http://localhost:8000/api/v1";
 
@@ -18,6 +19,7 @@ interface TestCard {
   setup_manifest: SetupEntry[];
   tier_sources: { tier: number; confidence: number; assumed_setup?: number };
   introduced_in_version: string;
+  provenance?: CardProvenance;
 }
 
 interface EditDraft {
@@ -232,6 +234,7 @@ export function PlannerReview() {
                       v{card.introduced_in_version} · Tier {card.tier_sources?.tier}
                     </span>
                     <AssumedSetupBadge tierSources={card.tier_sources} setupManifest={card.setup_manifest} />
+                    <ProvenanceBadge run={card.provenance?.plan} label="Authored by" />
                   </div>
 
                   {isEditing && editDraft ? (

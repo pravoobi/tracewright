@@ -138,6 +138,43 @@ class Bug(Base):
     tenant: Mapped[Tenant] = relationship(back_populates="bugs")
 
 
+class AuthoringRun(Base):
+    """One AI authoring step (plan / spec / heal): which backend, agent and model
+    produced an artifact (spec §4.5). Append-only: regenerating adds a row, and the
+    test card points at the latest. The approver lives on test_cards, filled by the
+    HITL checkpoint, never by the backend."""
+
+    __tablename__ = "authoring_runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id"), nullable=False
+    )
+    step: Mapped[str] = mapped_column(Text, nullable=False)  # 'plan' | 'spec' | 'heal'
+    subject: Mapped[str | None] = mapped_column(Text)  # feature area (plan) or test_id (spec)
+    backend: Mapped[str] = mapped_column(Text, nullable=False)
+    auth_mode: Mapped[str] = mapped_column(Text, nullable=False)  # never the credential
+    agent_name: Mapped[str | None] = mapped_column(Text)
+    agent_version: Mapped[str | None] = mapped_column(Text)
+    model_id: Mapped[str | None] = mapped_column(Text)
+    prompt_template_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    transcript_hash: Mapped[str | None] = mapped_column(Text)
+    transcript_ref: Mapped[str | None] = mapped_column(Text)  # object-store key of the transcript
+    output_hash: Mapped[str | None] = mapped_column(Text)  # sha256 of the plan / spec as persisted
+    tool_call_count: Mapped[int] = mapped_column(Integer, default=0)
+    denied_tool_requests: Mapped[int] = mapped_column(Integer, default=0)
+    cache_hit: Mapped[bool] = mapped_column(Boolean, default=False)
+    doc_version: Mapped[str | None] = mapped_column(Text)
+    environment_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("environments.id")
+    )
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    finished_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class TestCard(Base):
     __tablename__ = "test_cards"
 
@@ -179,6 +216,13 @@ class TestCard(Base):
     # by locator_strategy/playwright_code_path updates from the Generator.
     edit_count: Mapped[int] = mapped_column(Integer, default=0)
     playwright_code_path: Mapped[str | None] = mapped_column(Text)
+    # Latest AI authoring runs for this card (full history stays in authoring_runs).
+    plan_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("authoring_runs.id")
+    )
+    spec_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("authoring_runs.id")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

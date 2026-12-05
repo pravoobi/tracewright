@@ -312,6 +312,7 @@ async def generate_card_test(
         safe_filename,
     )
     from backend.src.authoring.acp.errors import AcpError, acp_status
+    from backend.src.authoring.persistence import record_run
     from backend.src.authoring.router import get_backend
     from backend.src.authoring.types import BackendUnavailableError, GenerateInput
     from sqlalchemy import update
@@ -396,16 +397,15 @@ async def generate_card_test(
         env = await session.get(Environment, uuid.UUID(body.environment_id))
         if env is not None and str(env.tenant_id) == tenant_id:
             env_url = env.url
+    env_id = body.environment_id if body and env_url else None
     try:
-        code = (
-            await backend.generate(
-                GenerateInput(
-                    tenant_id=tenant_id, test_card=test_card_dict, registry=registry,
-                    environment_id=body.environment_id if body and env_url else None,
-                    base_url=env_url,
-                )
+        generated = await backend.generate(
+            GenerateInput(
+                tenant_id=tenant_id, test_card=test_card_dict, registry=registry,
+                environment_id=env_id, base_url=env_url,
             )
-        ).value
+        )
+        code = generated.value
     except UnsafeGeneratedCodeError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     except AcpError as exc:
@@ -435,10 +435,15 @@ async def generate_card_test(
         f.write(rebase_scaffold_imports(code))
 
     relative_path = os.path.join("test-scaffold", "tests", str(uuid.UUID(tenant_id)), filename)
+    run = await record_run(
+        session, tenant_id, "spec", generated, subject=card.test_id, environment_id=env_id,
+        output=rebase_scaffold_imports(code),  # the file as written
+    )
     await session.execute(
         update(TestCard)
         .where(TestCard.id == uuid.UUID(card_id))
         .values(
+            spec_run_id=run.id,
             playwright_code_path=relative_path,
             locator_strategy=locator_strategy,
             locator_suggestions=locator_suggestions,
@@ -448,6 +453,7 @@ async def generate_card_test(
 
     return {
         "playwright_code_path": relative_path,
+        "authoring_run_id": str(run.id),
         "locator_strategy": locator_strategy,
         "locator_suggestions": locator_suggestions,
         "assumed_setup": assumed,

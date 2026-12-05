@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import axios from "axios";
 import { useTenantId } from "../auth";
 import AssumedSetupBadge, { SetupEntry } from "../components/AssumedSetupBadge";
+import ProvenanceBadge, { CardProvenance } from "../components/ProvenanceBadge";
 
 const API = import.meta.env.VITE_API_URL || "http://localhost:8000/api/v1";
 
@@ -17,6 +18,7 @@ interface TestCard {
   locator_suggestions: string[];
   setup_manifest: SetupEntry[];
   tier_sources: { assumed_setup?: number } | null;
+  provenance?: CardProvenance;
 }
 
 const STATUS_COLORS: Record<string, string> = {
@@ -72,6 +74,10 @@ export function TestCatalog() {
                 <span className="ml-2">
                   <AssumedSetupBadge tierSources={card.tier_sources} setupManifest={card.setup_manifest} />
                 </span>
+                <div className="mt-1 space-y-0.5">
+                  <ProvenanceBadge run={card.provenance?.plan} label="Plan" />
+                  <ProvenanceBadge run={card.provenance?.spec} label="Spec" />
+                </div>
               </td>
               <td className="px-3 py-2">{card.priority}</td>
               <td className="px-3 py-2 text-gray-500">{card.test_type}</td>
