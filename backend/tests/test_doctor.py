@@ -13,7 +13,7 @@ from backend.src.authoring.acp.settings import PINNED_ADAPTER, AcpSettings
 from backend.src.authoring.settings import AuthoringSettings
 from backend.src.doctor import acp_preflight, checks, runner
 from backend.src.doctor.acp_preflight import CLAUDE_ADAPTER, parse_mcp_status
-from backend.src.doctor.types import DoctorContext
+from backend.src.doctor.types import CheckResult, DoctorContext
 
 FAKE = Path(__file__).parent / "fixtures" / "fake_acp_agent.py"
 ALL_API = {"plan": "api", "generate": "api", "heal": "api"}
@@ -269,6 +269,8 @@ def test_parse_mcp_status_on_recorded_adapter_output():
 def stub_host_checks(monkeypatch):
     monkeypatch.setattr(checks, "_node_version", lambda: "v22.0.0")
     monkeypatch.setattr(checks, "_chromium_path", lambda: "/x/chromium")
+    # CI does not install test-scaffold's node_modules; the check itself is tested with tmp dirs above
+    monkeypatch.setattr(checks, "check_scaffold", lambda ctx: CheckResult("scaffold", "test-scaffold dependencies", "pass", "stubbed"))
     monkeypatch.setattr("dotenv.load_dotenv", lambda *a, **k: False)  # do not leak .env into the test process
 
 

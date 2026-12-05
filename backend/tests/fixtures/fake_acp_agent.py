@@ -44,7 +44,9 @@ def send(msg):
 
 def save():
     if SCEN.get("record"):
-        Path(SCEN["record"]).write_text(json.dumps(REC), encoding="utf-8")
+        tmp = SCEN["record"] + ".tmp"  # atomic: the agent can be killed mid-write
+        Path(tmp).write_text(json.dumps(REC), encoding="utf-8")
+        os.replace(tmp, SCEN["record"])
 
 
 async def ask(method, params):
