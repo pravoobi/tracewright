@@ -210,9 +210,26 @@ async def test_auth_failure_mid_flow_keeps_the_run_for_diagnosis(make_backend):
     assert Path(e.value.run_dir, "transcript.jsonl").exists()
 
 
+async def test_api_key_is_not_passed_to_the_agent_by_default(make_backend, monkeypatch):
+    """litellm loads .env into os.environ; the agent must not inherit the key and silently bill it."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    backend, record = make_backend({"prompts": [[{"call": "submit_plan", "args": GOOD_PLAN}]]})
+    result = await backend.plan(_plan_input())
+    assert _rec(record)["env_has_api_key"] is False
+    assert result.provenance.auth_mode == "local_user_cli"  # provenance matches what the agent really got
+    assert (await backend.describe()).auth_mode == "local_user_cli"
+
+
+async def test_api_key_is_passed_when_explicitly_enabled(make_backend, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    backend, record = make_backend({"prompts": [[{"call": "submit_plan", "args": GOOD_PLAN}]]}, pass_api_key_to_agent=True)
+    result = await backend.plan(_plan_input())
+    assert _rec(record)["env_has_api_key"] is True and result.provenance.auth_mode == "api_key"
+
+
 async def test_auth_failure_hint_depends_on_auth_mode(make_backend, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
-    backend, _ = make_backend({"auth_error_on_prompt": 1, "use_qa_tools": False})
+    backend, _ = make_backend({"auth_error_on_prompt": 1, "use_qa_tools": False}, pass_api_key_to_agent=True)
     with pytest.raises(AuthExpiredError, match="credentials.*api_key") as e:
         await backend.plan(_plan_input())
     assert "claude" not in str(e.value).split("(")[0]  # no "log in with claude" advice in server/api mode

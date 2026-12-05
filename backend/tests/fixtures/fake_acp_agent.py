@@ -153,6 +153,7 @@ async def main():
         m, p, rid = msg["method"], msg.get("params") or {}, msg.get("id")
         if m == "initialize":
             REC["initialize"] = p
+            REC["env_has_api_key"] = bool(os.environ.get("ANTHROPIC_API_KEY"))
             send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1, "agentCapabilities": {},
                   "agentInfo": {"name": "fake-acp-agent", "title": "Fake", "version": "9.9.9"}, "authMethods": []}})
         elif m == "session/new":
