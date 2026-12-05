@@ -164,6 +164,10 @@ class AuthoringRun(Base):
     tool_call_count: Mapped[int] = mapped_column(Integer, default=0)
     denied_tool_requests: Mapped[int] = mapped_column(Integer, default=0)
     cache_hit: Mapped[bool] = mapped_column(Boolean, default=False)
+    # For a cache hit: the run whose output was reused.
+    source_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("authoring_runs.id")
+    )
     doc_version: Mapped[str | None] = mapped_column(Text)
     environment_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("environments.id")
@@ -173,6 +177,33 @@ class AuthoringRun(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class AuthoringCacheEntry(Base):
+    """"Plan once, replay" (spec §4.4): the stored output of an authoring step, keyed on
+    a hash of everything that determines it. Only the latest entry per (tenant, step,
+    subject) is kept, so the table stays bounded."""
+
+    __tablename__ = "authoring_cache"
+    __table_args__ = (UniqueConstraint("tenant_id", "step", "cache_key", name="uq_authoring_cache_key"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id"), nullable=False
+    )
+    step: Mapped[str] = mapped_column(Text, nullable=False)  # 'plan' | 'spec'
+    subject: Mapped[str] = mapped_column(Text, nullable=False)  # feature area / test card id
+    cache_key: Mapped[str] = mapped_column(Text, nullable=False)
+    value: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    card_ids: Mapped[list[str]] = mapped_column(JSONB, default=list)  # plan: the cards it created
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("authoring_runs.id"), nullable=False
+    )
+    hit_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    last_hit_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class TestCard(Base):

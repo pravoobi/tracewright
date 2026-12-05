@@ -65,6 +65,8 @@ def _result(plan, **over):
 
 
 class _FakeBackend:
+    id = "api"  # not cached by default, like the real API backend
+
     def __init__(self, result):
         self.result = result
 
@@ -80,16 +82,18 @@ PLAN = {"test_cards": [{
 
 
 async def test_migration_upgrades_downgrades_and_upgrades_again(db):
-    async def table_exists() -> bool:
+    async def table_exists(name: str) -> bool:
         await db.rollback()  # end the open transaction so the next read is a fresh snapshot
-        n = await db.scalar(text("SELECT count(*) FROM information_schema.tables WHERE table_name = 'authoring_runs'"))
+        n = await db.scalar(text("SELECT count(*) FROM information_schema.tables WHERE table_name = :n"), {"n": name})
         return n == 1
 
-    assert await table_exists()
-    _alembic("downgrade", "-1")
-    assert not await table_exists()
+    assert await table_exists("authoring_runs") and await table_exists("authoring_cache")
+    _alembic("downgrade", "-1")  # 0012: the cache
+    assert not await table_exists("authoring_cache") and await table_exists("authoring_runs")
+    _alembic("downgrade", "-1")  # 0011: provenance
+    assert not await table_exists("authoring_runs")
     _alembic("upgrade", "head")
-    assert await table_exists()
+    assert await table_exists("authoring_runs") and await table_exists("authoring_cache")
 
 
 async def test_generate_plan_records_provenance_and_the_export_shows_it(db, monkeypatch):

@@ -164,6 +164,26 @@ Rules:
 - Any staleness signal from two-axis versioning invalidates the matching entries.
 - `qa author --no-cache` forces a fresh run.
 
+**As built (Phase 4b)** — where the implementation differs from the key above:
+- **App fingerprint = the page-object registry hash** (plus the environment's `code_version`), not
+  per-run accessibility snapshots: those are only known after the step has run. The registry is the
+  verified model of the live app.
+- **Plan requirement fingerprint covers all approved acceptance criteria / business rules and bugs
+  of the tenant**, not only the chunks one plan retrieved (finding those needs an embedding call,
+  which defeats the cache). It over-invalidates and never under-invalidates.
+- **Model in the key** is the one the backend can name up front: the configured model for `api`,
+  none for `acp` (the agent chooses). Provenance records the model that actually ran.
+- **Scope:** `AUTHORING_CACHE=agent` (default: acp / headless only), `all`, or `off`. The API path
+  stays "run every time" unless set to `all`.
+- **Hit behaviour:** plans return the cards that already exist (no clones; if any were deleted the
+  entry is unusable). Specs are written again from the stored text. Every hit adds an
+  `authoring_runs` row (`cache_hit`, `source_run_id`, no tool calls) and appears under
+  `cache_hits` in the audit export. Cards keep pointing at the run that actually authored them
+  (plans) or at the latest run (specs).
+- **Invalidation** is by key: a new requirements version, bug, environment version, registry, card
+  edit, prompt, backend or agent is a different key. Only the latest entry per (tenant, step,
+  subject) is kept. `no_cache: true` on the plan and generate endpoints forces a fresh run.
+
 ### 4.5 Provenance (lineage model change)
 
 Add to each AI-authored artifact (plan, spec, heal):
