@@ -21,26 +21,30 @@ def routed_backend_id(feature: Feature) -> str:
     }[feature]
 
 
-def get_backend(feature: Feature) -> AuthoringBackend:
-    global _acp_backend
-    backend_id = routed_backend_id(feature)
-    if backend_id == "api":
-        return _api_backend
-    if backend_id == "acp":
-        if feature == "heal":
-            raise BackendUnavailableError(
-                "authoring.heal.backend='acp' is not available: heal proposals are not implemented yet."
-            )
-        if _acp_backend is None:
-            from backend.src.authoring.acp.backend import AcpBackend
-
-            _acp_backend = AcpBackend()
-        return _acp_backend
+def unavailable_reason(feature: Feature, backend_id: str) -> str | None:
+    """Why `backend_id` cannot serve `feature` (None = it can). Shared with `qa doctor`."""
+    if backend_id in ("api", "acp"):
+        if backend_id == "acp" and feature == "heal":
+            return "authoring.heal.backend='acp' is not available: heal proposals are not implemented yet."
+        return None
     if backend_id == "headless-claude":
-        raise BackendUnavailableError(
+        return (
             f"authoring.{feature}.backend='headless-claude' is not available yet "
             "(HeadlessClaudeBackend lands in Phase 6); use 'api' or 'acp'."
         )
-    raise BackendUnavailableError(
-        f"Unknown authoring backend {backend_id!r} for {feature!r}; expected 'api', 'acp' or 'headless-claude'."
-    )
+    return f"Unknown authoring backend {backend_id!r} for {feature!r}; expected 'api', 'acp' or 'headless-claude'."
+
+
+def get_backend(feature: Feature) -> AuthoringBackend:
+    global _acp_backend
+    backend_id = routed_backend_id(feature)
+    reason = unavailable_reason(feature, backend_id)
+    if reason:
+        raise BackendUnavailableError(reason)
+    if backend_id == "api":
+        return _api_backend
+    if _acp_backend is None:
+        from backend.src.authoring.acp.backend import AcpBackend
+
+        _acp_backend = AcpBackend()
+    return _acp_backend

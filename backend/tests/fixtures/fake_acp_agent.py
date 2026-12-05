@@ -13,6 +13,13 @@ Scenario JSON (path in $FAKE_ACP_SCENARIO):
   auth_error_on_prompt: N   -> the Nth prompt fails with -32000 "Authentication required"
   exit_on_prompt: N         -> the process dies during the Nth prompt
   model_usage: [...]        -> returned in the prompt result _meta.quota
+  qa doctor support:
+  agent_name / agent_version -> agentInfo (the Claude adapter name enables the /mcp check)
+  auth_status: "<state>"    -> advertise auth/status and answer it with this state
+  mcp_command: true         -> answer a "/mcp" prompt locally (0 tokens) from the real server's tool list
+  mcp_text: "<markdown>"    -> answer "/mcp" with this text instead
+  mcp_tokens: N             -> usage.totalTokens reported for "/mcp" (default 0)
+  exit_on_init: true        -> die during initialize
 """
 import asyncio
 import itertools
@@ -37,7 +44,9 @@ def send(msg):
 
 def save():
     if SCEN.get("record"):
-        Path(SCEN["record"]).write_text(json.dumps(REC), encoding="utf-8")
+        tmp = SCEN["record"] + ".tmp"  # atomic: the agent can be killed mid-write
+        Path(tmp).write_text(json.dumps(REC), encoding="utf-8")
+        os.replace(tmp, SCEN["record"])
 
 
 async def ask(method, params):
@@ -124,6 +133,20 @@ async def run_prompt(n, rid, sid, text, mcp_requests):
             {"model": "fake-main", "token_count": {"totalTokens": 110}}]}}}})
 
 
+async def run_mcp_command(rid, sid):
+    text = SCEN.get("mcp_text")
+    if text is None:
+        for _ in range(400):  # the real qa-tools server is started by session/new
+            if REC.get("mcp_tools") is not None:
+                break
+            await asyncio.sleep(0.05)
+        n = len(REC.get("mcp_tools") or [])
+        text = f"**MCP servers:** 1 (1 connected)\n\n**Connected**\n- `qa-tools`: {n} tools"
+    update(sid, sessionUpdate="agent_message_chunk", content={"type": "text", "text": text})
+    send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn",
+          "usage": {"totalTokens": SCEN.get("mcp_tokens", 0)}}})
+
+
 async def main():
     loop = asyncio.get_running_loop()
     q: asyncio.Queue = asyncio.Queue()
@@ -152,10 +175,14 @@ async def main():
             continue
         m, p, rid = msg["method"], msg.get("params") or {}, msg.get("id")
         if m == "initialize":
+            if SCEN.get("exit_on_init"):
+                os._exit(3)
             REC["initialize"] = p
             REC["env_has_api_key"] = bool(os.environ.get("ANTHROPIC_API_KEY"))
-            send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1, "agentCapabilities": {},
-                  "agentInfo": {"name": "fake-acp-agent", "title": "Fake", "version": "9.9.9"}, "authMethods": []}})
+            caps = {"auth": {"status": {}}} if SCEN.get("auth_status") else {}
+            send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1, "agentCapabilities": caps,
+                  "agentInfo": {"name": SCEN.get("agent_name", "fake-acp-agent"), "title": "Fake",
+                                "version": SCEN.get("agent_version", "9.9.9")}, "authMethods": []}})
         elif m == "session/new":
             REC["session/new"] = p
             entry = next((s for s in p.get("mcpServers", []) if s["name"] == "qa-tools"), None)
@@ -165,6 +192,11 @@ async def main():
         elif m == "session/set_mode":
             REC["session/set_mode"] = p
             send({"jsonrpc": "2.0", "id": rid, "result": {}})
+        elif m == "auth/status":
+            send({"jsonrpc": "2.0", "id": rid, "result": {"state": SCEN.get("auth_status", "authenticated"),
+                  "accounts": [{"email": "someone@example.com"}]}})
+        elif m == "session/prompt" and SCEN.get("mcp_command") and (p.get("prompt") or [{}])[0].get("text", "").strip() == "/mcp":
+            tasks.append(asyncio.create_task(run_mcp_command(rid, p["sessionId"])))
         elif m == "session/prompt":
             prompt_no += 1
             text = (p.get("prompt") or [{}])[0].get("text", "")

@@ -130,3 +130,25 @@ Implications:
 3. Auth expiry in the middle of a multi-prompt session.
 4. ACP protocol v2 behavior (the SDK ships `v2`; only v1 was exercised).
 5. Windows-specific caveats beyond what ran here (everything ran on Windows 11 under Git Bash).
+
+## 9. Phase 5 follow-up (2026-12-05): the two no-cost checks
+
+Answers open items 1 and 2 above. Tested against adapter 0.114.0 with no `session/prompt` that reaches a model.
+
+- **`auth/status`** (advertised as `agentCapabilities.auth.status`) works: returns
+  `{ state: "authenticated", accounts: [{ label, active, email, organization, _meta.claudeCode.plan }] }`
+  and the adapter also pushes `auth/status_update` notifications. It reflects the agent's own login (a probe of
+  `claude auth status`), not an API key or Bedrock/Vertex, so it is only meaningful in `local_user_cli` mode.
+  It contains the account email and organization: do not log or print them.
+- **Listing tools without a model**: there is no `tools/list` method (`session/list_tools`, `mcp/list`,
+  `_auth/status` all return -32601). But a `session/prompt` of exactly `/mcp` is answered by the adapter itself
+  (usage `totalTokens: 0`, no `model_usage`) with markdown like
+  `**MCP servers:** 1 (1 connected)
+
+**Connected**
+- `qa-tools`: 8 tools`, or `**Failed**
+- `qa-tools`:
+  Connection closed` when the server could not start (e.g. missing `QA_TOOLS_*` env). With `strict-mcp-config` it
+  lists only `qa-tools`, so no account connectors leak. It gives a count, not tool names, and says nothing about
+  built-in tools.
+- Still open: that the built-in tools are gone cannot be shown without a model; mid-session auth expiry; ACP v2.
