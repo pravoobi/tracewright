@@ -124,7 +124,12 @@ class AcpBackend:
     async def describe(self) -> BackendInfo:
         name, version = self._pin() or ("", "")
         agent = AgentInfo(name=name or self._s.agent_command, version=version or "unknown")
-        return BackendInfo(backend="acp", auth_mode=detect_auth_mode(self._child_env()), agent=agent)
+        return BackendInfo(
+            backend="acp", auth_mode=detect_auth_mode(self._child_env()), agent=agent,
+            prompt_template_hashes={
+                "plan": _hash(prompts.plan_template()), "generate": _hash(prompts.spec_template()),
+            },
+        )
 
     async def plan(self, input: PlanInput) -> StepResult[TestPlan]:
         from backend.src.knowledge.retrieval import retrieve_for_planning

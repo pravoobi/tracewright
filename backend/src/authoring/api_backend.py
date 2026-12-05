@@ -46,7 +46,12 @@ class ApiBackend:
         )
 
     async def describe(self) -> BackendInfo:
-        return BackendInfo(backend="api", auth_mode="api_key", model_id=settings.planner_model)
+        return BackendInfo(
+            backend="api", auth_mode="api_key", model_id=settings.planner_model,
+            prompt_template_hashes={
+                "plan": _hash(planner._SYSTEM_PROMPT), "generate": _hash(codegen._CODEGEN_SYSTEM),
+            },
+        )
 
     async def plan(self, input: PlanInput) -> StepResult[TestPlan]:
         started = _now()

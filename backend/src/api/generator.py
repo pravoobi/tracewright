@@ -296,6 +296,8 @@ class GenerateRequest(BaseModel):
     allow_unlinked: bool = Field(default=False)
     # Which environment's page-object registry to generate against.
     environment_id: str | None = None
+    # Skip the authoring cache and run the step again.
+    no_cache: bool = False
 
 
 @router.post("/{tenant_id}/cards/{card_id}/generate")
@@ -312,7 +314,9 @@ async def generate_card_test(
         safe_filename,
     )
     from backend.src.authoring.acp.errors import AcpError, acp_status
+    from backend.src.authoring import cache as cache_mod
     from backend.src.authoring.persistence import record_run
+    from backend.src.authoring.settings import cache_enabled
     from backend.src.authoring.router import get_backend
     from backend.src.authoring.types import BackendUnavailableError, GenerateInput
     from sqlalchemy import update
@@ -392,24 +396,39 @@ async def generate_card_test(
     except BackendUnavailableError as exc:
         raise HTTPException(status_code=501, detail=str(exc))
     # Agent backends also need the environment to use their live-app tools.
-    env_url = None
+    env_url = code_version = None
     if body and body.environment_id:
         env = await session.get(Environment, uuid.UUID(body.environment_id))
         if env is not None and str(env.tenant_id) == tenant_id:
-            env_url = env.url
+            env_url, code_version = env.url, env.code_version
     env_id = body.environment_id if body and env_url else None
-    try:
-        generated = await backend.generate(
-            GenerateInput(
-                tenant_id=tenant_id, test_card=test_card_dict, registry=registry,
-                environment_id=env_id, base_url=env_url,
+
+    # Authoring cache: unchanged card + registry + environment version + prompt/backend
+    # means the stored spec is reused and the agent/model is not called.
+    generated, cache_key, hit = None, None, None
+    if cache_enabled(backend.id) and not (body and body.no_cache):
+        info = await backend.describe()
+        cache_key = cache_mod.spec_key(info, test_card=test_card_dict, registry=registry, code_version=code_version)
+        hit = await cache_mod.lookup(session, tenant_id, "spec", cache_key)
+    if hit is not None:
+        hit_run = await cache_mod.record_hit(session, hit, subject=card.test_id, environment_id=env_id)
+        if hit_run is None:
+            hit = None
+    if hit is not None:
+        code = hit.value["code"]
+    else:
+        try:
+            generated = await backend.generate(
+                GenerateInput(
+                    tenant_id=tenant_id, test_card=test_card_dict, registry=registry,
+                    environment_id=env_id, base_url=env_url,
+                )
             )
-        )
-        code = generated.value
-    except UnsafeGeneratedCodeError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-    except AcpError as exc:
-        raise HTTPException(status_code=acp_status(exc), detail=str(exc))
+            code = generated.value
+        except UnsafeGeneratedCodeError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+        except AcpError as exc:
+            raise HTTPException(status_code=acp_status(exc), detail=str(exc))
     locator_strategy = _infer_locator_strategy(code, registry)
     locator_suggestions = _collect_suggestions(code, registry)
 
@@ -435,10 +454,15 @@ async def generate_card_test(
         f.write(rebase_scaffold_imports(code))
 
     relative_path = os.path.join("test-scaffold", "tests", str(uuid.UUID(tenant_id)), filename)
-    run = await record_run(
-        session, tenant_id, "spec", generated, subject=card.test_id, environment_id=env_id,
-        output=rebase_scaffold_imports(code),  # the file as written
-    )
+    if hit is not None:
+        run = hit_run
+    else:
+        run = await record_run(
+            session, tenant_id, "spec", generated, subject=card.test_id, environment_id=env_id,
+            output=rebase_scaffold_imports(code),  # the file as written
+        )
+        if cache_key:
+            await cache_mod.store(session, tenant_id, "spec", card.test_id, cache_key, {"code": code}, run.id)
     await session.execute(
         update(TestCard)
         .where(TestCard.id == uuid.UUID(card_id))
@@ -454,6 +478,7 @@ async def generate_card_test(
     return {
         "playwright_code_path": relative_path,
         "authoring_run_id": str(run.id),
+        "cache_hit": hit is not None,
         "locator_strategy": locator_strategy,
         "locator_suggestions": locator_suggestions,
         "assumed_setup": assumed,

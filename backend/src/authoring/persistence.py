@@ -124,6 +124,7 @@ def run_summary(run: AuthoringRun | None) -> dict[str, Any] | None:
         "tool_call_count": run.tool_call_count,
         "denied_tool_requests": run.denied_tool_requests,
         "cache_hit": run.cache_hit,
+        "source_run_id": str(run.source_run_id) if run.source_run_id else None,
         "doc_version": run.doc_version,
         "started_at": run.started_at.isoformat(),
         "finished_at": run.finished_at.isoformat(),
@@ -162,9 +163,22 @@ async def build_audit_export(session: AsyncSession, tenant_id: str) -> dict[str,
             {"type": link.linked_type, "logical_id": link.linked_logical_id, "reason": link.link_reason}
         )
     prov = await provenance_for_cards(session, tenant_id, cards)
+    hits = (
+        await session.scalars(
+            select(AuthoringRun)
+            .where(AuthoringRun.tenant_id == tid, AuthoringRun.cache_hit.is_(True))
+            .order_by(AuthoringRun.created_at)
+        )
+    ).all()
     return {
         "tenant_id": tenant_id,
         "generated_at": datetime.now().astimezone().isoformat(),
+        # Times an earlier result was reused instead of calling the backend again.
+        "cache_hits": [
+            {"run_id": str(h.id), "step": h.step, "subject": h.subject,
+             "source_run_id": str(h.source_run_id) if h.source_run_id else None, "at": h.created_at.isoformat()}
+            for h in hits
+        ],
         "cards": [
             {
                 "test_id": c.test_id,

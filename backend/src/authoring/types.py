@@ -35,6 +35,8 @@ class BackendInfo:
     auth_mode: AuthMode
     agent: AgentInfo | None = None
     model_id: str | None = None
+    # step -> sha256 of the prompt template that step uses (feeds the authoring cache key)
+    prompt_template_hashes: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass

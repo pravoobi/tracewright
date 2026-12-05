@@ -12,6 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.src.agents.planner import persist_plan
 from backend.src.auth.api_key import require_tenant_access
 from backend.src.authoring.acp.errors import AcpError, acp_status
+from backend.src.authoring import cache
+from backend.src.authoring.settings import cache_enabled
 from backend.src.authoring.persistence import (
     build_audit_export,
     link_plan_run,
@@ -33,6 +35,8 @@ router = APIRouter(
 class GeneratePlanRequest(BaseModel):
     feature_area: str
     doc_version: str
+    # Skip the authoring cache and run the step again (`qa author --no-cache`).
+    no_cache: bool = False
     # Unbounded top_k let a caller balloon a single Planner call's retrieved-
     # chunk count arbitrarily -- context size (and $ cost, uncapped by the
     # per-tenant budget check until AFTER the call completes) scales directly
@@ -71,6 +75,29 @@ async def generate_plan(
         backend = get_backend("plan")
     except BackendUnavailableError as exc:
         raise HTTPException(status_code=501, detail=str(exc))
+    cache_key = None
+    if cache_enabled(backend.id) and not body.no_cache:
+        info = await backend.describe()
+        cache_key = cache.plan_key(
+            info, feature_area=body.feature_area, doc_version=body.doc_version, top_k=body.top_k,
+            knowledge=await cache.knowledge_fingerprint(session, tenant_id),
+        )
+        hit = await cache.lookup(session, tenant_id, "plan", cache_key)
+        if hit is not None and hit.card_ids and len(
+            await cache.existing_card_ids(session, tenant_id, hit.card_ids)
+        ) == len(hit.card_ids):
+            hit_run = await cache.record_hit(
+                session, hit, subject=body.feature_area, doc_version=body.doc_version
+            )
+            if hit_run is not None:
+                await session.commit()
+                return {
+                    "authoring_run_id": str(hit_run.id),
+                    "cache_hit": True,
+                    "test_card_ids": hit.card_ids,  # the cards already exist: no duplicates
+                    "coverage_gaps": hit.value.get("coverage_gaps", []),
+                    "clarification_flags": hit.value.get("clarification_flags", []),
+                }
     try:
         result = await backend.plan(
             PlanInput(
@@ -89,9 +116,12 @@ async def generate_plan(
     )
     card_ids = await persist_plan(session, tenant_id=tenant_id, plan=plan)  # commits the run row too
     await link_plan_run(session, run.id, card_ids)
+    if cache_key and card_ids:  # a plan with no cards has nothing to reuse
+        await cache.store(session, tenant_id, "plan", body.feature_area, cache_key, plan, run.id, card_ids)
     await session.commit()
     return {
         "authoring_run_id": str(run.id),
+        "cache_hit": False,
         "test_card_ids": card_ids,
         "coverage_gaps": plan["coverage_gaps"],
         "clarification_flags": plan["clarification_flags"],

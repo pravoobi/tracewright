@@ -99,7 +99,7 @@ async def test_audit_export_shape_and_unknown_provenance_for_old_cards():
     run = SimpleNamespace(
         id=uuid.uuid4(), step="plan", backend="acp", agent_name="claude-agent-acp", agent_version="0.114.0",
         model_id="m", auth_mode="local_user_cli", prompt_template_hash="p", transcript_hash="t", transcript_ref="k",
-        output_hash="o", tool_call_count=2, denied_tool_requests=0, cache_hit=False, doc_version="2.4",
+        output_hash="o", tool_call_count=2, denied_tool_requests=0, cache_hit=False, source_run_id=None, doc_version="2.4",
         started_at=datetime(2026, 12, 5, tzinfo=timezone.utc), finished_at=datetime(2026, 12, 5, 0, 1, tzinfo=timezone.utc),
     )
     new = SimpleNamespace(id=uuid.uuid4(), test_id="TC-1", title="new", introduced_in_version="2.4", approval_status="approved",
@@ -110,7 +110,7 @@ async def test_audit_export_shape_and_unknown_provenance_for_old_cards():
                           plan_run_id=None, spec_run_id=None)
     links = [SimpleNamespace(test_card_id=new.id, linked_type="chunk", linked_logical_id="REQ-a", link_reason="AC coverage"),
              SimpleNamespace(test_card_id=new.id, linked_type="bug", linked_logical_id="BUG-7", link_reason="regression guard")]
-    export = await persistence.build_audit_export(FakeSession([old, new], links, [run]), TENANT)
+    export = await persistence.build_audit_export(FakeSession([old, new], links, [run], []), TENANT)
     by_id = {c["test_id"]: c for c in export["cards"]}
     assert by_id["TC-1"]["approved_by"] == "qa-lead" and by_id["TC-1"]["edit_count"] == 1
     assert [t["logical_id"] for t in by_id["TC-1"]["traceability"]] == ["BUG-7", "REQ-a"]
