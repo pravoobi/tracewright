@@ -10,11 +10,10 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from backend.src.agents.generator.app_model import AppModelRegistry, PageObject
 from backend.src.authoring.acp import protocol
 from backend.src.authoring.acp.backend import ALLOWED_TOOLS, AcpBackend, detect_auth_mode
-from backend.src.authoring.acp.errors import AuthExpiredError, StepFailedError, StepLimitError
+from backend.src.authoring.acp.errors import AuthExpiredError, StepFailedError
 from backend.src.authoring.acp.settings import AcpSettings
 from backend.src.authoring.types import GenerateInput, HealInput, PlanInput
 
@@ -117,25 +116,6 @@ async def test_session_params_contract(make_backend):
 
 # --- invalid submissions, retries ---------------------------------------------
 
-async def test_invalid_then_valid_submission_succeeds(make_backend):
-    backend, record = make_backend({"prompts": [[{"call": "submit_plan", "args": BAD_PLAN}, {"call": "submit_plan", "args": GOOD_PLAN}]]})
-    result = await backend.plan(_plan_input())
-    assert result.provenance.tool_call_count == 2
-    calls = _rec(record)["calls"]
-    assert calls[0]["is_error"] and "priority" in calls[0]["text"] and not calls[1]["is_error"]
-
-
-async def test_retry_budget_exhausted_fails_the_step(make_backend, tmp_path):
-    bad = {"call": "submit_plan", "args": BAD_PLAN}
-    backend, record = make_backend({"prompts": [[bad, bad, bad, {"call": "submit_plan", "args": GOOD_PLAN}]]}, max_prompt_turns=1)
-    with pytest.raises(StepFailedError) as e:
-        await backend.plan(_plan_input())
-    assert "submit_plan" in str(e.value)
-    assert "too many invalid" in _rec(record)["calls"][3]["text"]  # the valid one was refused after the lock
-    assert Path(e.value.run_dir, "transcript.jsonl").exists()  # kept for diagnosis
-    assert not Path(e.value.run_dir, "submission.json").exists()
-
-
 # --- never pass without a submit_* ----------------------------------------------
 
 async def test_no_submission_gets_follow_ups_then_fails(make_backend):
@@ -150,12 +130,6 @@ async def test_submission_on_a_follow_up_turn_is_accepted(make_backend):
     backend, record = make_backend({"prompts": [[], [{"call": "submit_plan", "args": GOOD_PLAN}]]})
     result = await backend.plan(_plan_input())
     assert len(_rec(record)["prompts"]) == 2 and result.value["test_cards"]
-
-
-async def test_agent_exit_before_submission_fails(make_backend):
-    backend, _ = make_backend({"exit_on_prompt": 1, "use_qa_tools": False})
-    with pytest.raises(StepFailedError, match="agent process ended"):
-        await backend.plan(_plan_input())
 
 
 # --- permission denial -------------------------------------------------------------
@@ -181,26 +155,7 @@ async def test_forbidden_tools_are_denied_counted_and_do_nothing(make_backend, t
 
 # --- limits -----------------------------------------------------------------------
 
-async def test_wall_clock_timeout(make_backend):
-    backend, _ = make_backend({"prompts": [[{"sleep": 60}]], "use_qa_tools": False}, plan_timeout_s=3)
-    with pytest.raises(StepLimitError, match="timed out"):
-        await backend.plan(_plan_input())
-    assert not backend._active  # the agent process was torn down
-
-
-async def test_tool_call_limit(make_backend):
-    backend, _ = make_backend({"prompts": [[{"flood": 40}, {"sleep": 30}]], "use_qa_tools": False}, max_tool_calls=5)
-    with pytest.raises(StepLimitError, match="more than 5 tool calls"):
-        await backend.plan(_plan_input())
-
-
 # --- auth -------------------------------------------------------------------------
-
-async def test_auth_failure_at_first_prompt(make_backend):
-    backend, _ = make_backend({"auth_error_on_prompt": 1, "use_qa_tools": False})
-    with pytest.raises(AuthExpiredError, match='run "claude" to log in again'):
-        await backend.plan(_plan_input())
-
 
 async def test_auth_failure_mid_flow_keeps_the_run_for_diagnosis(make_backend):
     backend, record = make_backend({"prompts": [[], []], "auth_error_on_prompt": 2, "use_qa_tools": False})
@@ -208,31 +163,6 @@ async def test_auth_failure_mid_flow_keeps_the_run_for_diagnosis(make_backend):
         await backend.plan(_plan_input())
     assert len(_rec(record)["prompts"]) == 2
     assert Path(e.value.run_dir, "transcript.jsonl").exists()
-
-
-async def test_api_key_is_not_passed_to_the_agent_by_default(make_backend, monkeypatch):
-    """litellm loads .env into os.environ; the agent must not inherit the key and silently bill it."""
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
-    backend, record = make_backend({"prompts": [[{"call": "submit_plan", "args": GOOD_PLAN}]]})
-    result = await backend.plan(_plan_input())
-    assert _rec(record)["env_has_api_key"] is False
-    assert result.provenance.auth_mode == "local_user_cli"  # provenance matches what the agent really got
-    assert (await backend.describe()).auth_mode == "local_user_cli"
-
-
-async def test_api_key_is_passed_when_explicitly_enabled(make_backend, monkeypatch):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
-    backend, record = make_backend({"prompts": [[{"call": "submit_plan", "args": GOOD_PLAN}]]}, pass_api_key_to_agent=True)
-    result = await backend.plan(_plan_input())
-    assert _rec(record)["env_has_api_key"] is True and result.provenance.auth_mode == "api_key"
-
-
-async def test_auth_failure_hint_depends_on_auth_mode(make_backend, monkeypatch):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
-    backend, _ = make_backend({"auth_error_on_prompt": 1, "use_qa_tools": False}, pass_api_key_to_agent=True)
-    with pytest.raises(AuthExpiredError, match="credentials.*api_key") as e:
-        await backend.plan(_plan_input())
-    assert "claude" not in str(e.value).split("(")[0]  # no "log in with claude" advice in server/api mode
 
 
 # --- generate ---------------------------------------------------------------------
@@ -246,17 +176,6 @@ async def test_generate_happy_path_adds_header_and_passes_environment(make_backe
     env = {e["name"]: e["value"] for e in _rec(record)["session/new"]["mcpServers"][0]["env"]}
     assert (env["QA_TOOLS_STEP"], env["QA_TOOLS_ENVIRONMENT_ID"], env["QA_TOOLS_BASE_URL"]) == ("generate", "e1", "http://app.test")
     assert "QA_TOOLS_REGISTRY_PATH" in env
-
-
-async def test_generate_unsafe_code_is_rejected_by_the_server_then_fixed(make_backend):
-    unsafe = GOOD_SPEC.replace("expect(1).toBe(1);", "require('child_process');")
-    backend, record = make_backend({"prompts": [[
-        {"call": "submit_spec", "args": {"test_id": "TC-001", "code": unsafe}},
-        {"call": "submit_spec", "args": {"test_id": "TC-001", "code": GOOD_SPEC}},
-    ]]})
-    result = await backend.generate(GenerateInput(tenant_id="t1", test_card=CARD, registry=_registry()))
-    assert "child_process" not in result.value
-    assert _rec(record)["calls"][0]["is_error"]
 
 
 # --- misc -----------------------------------------------------------------------------

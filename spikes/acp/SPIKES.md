@@ -152,3 +152,15 @@ Answers open items 1 and 2 above. Tested against adapter 0.114.0 with no `sessio
   lists only `qa-tools`, so no account connectors leak. It gives a count, not tool names, and says nothing about
   built-in tools.
 - Still open: that the built-in tools are gone cannot be shown without a model; mid-session auth expiry; ACP v2.
+
+## 10. Phase 6 follow-up (2026-12-06): `claude -p` on 2.1.337
+
+- The Phase 0 flag set still works on 2.1.337, and an empty `--tools ""` argument survives Windows process creation
+  (the init event lists exactly the MCP tools). A prompt on stdin works (3.5k characters used; no `-p "<text>"`).
+- `claude auth status --json` makes no model call: `loggedIn`, `authMethod`, `apiProvider`, plus account email/org
+  (do not print those).
+- **`/mcp` is NOT answered locally in `-p` mode** (unlike the ACP adapter, SPIKES §9): the prompt went to the model
+  (~$0.075), so there is no model-free way to list tools for this backend. Mitigation: the init-event guard at run time.
+- `result` events carry `permission_denials`, `modelUsage` (per model tokens), `total_cost_usd`, `subtype`
+  (`success`, `error_max_budget_usd` expected for the budget cap; the budget case is only tested against the fake).
+- Each content block of one assistant message is a separate event with the same `message.id`: count turns by id.

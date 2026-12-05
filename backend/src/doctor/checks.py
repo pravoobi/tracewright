@@ -109,33 +109,50 @@ _DEPLOY_FIX = (
 )
 
 
+def _agent_backends(ctx: DoctorContext) -> list[tuple[str, str, bool]]:
+    """(label, agent child env's mode, passes the API key) for each routed agent backend."""
+    from backend.src.authoring.headless.backend import HeadlessClaudeBackend
+
+    out = []
+    if ctx.acp_routed:
+        out.append(("acp", AcpBackend(ctx.acp, argv=ctx.agent_argv).child_env(), ctx.acp.pass_api_key_to_agent))
+    if ctx.headless_routed:
+        out.append(("headless-claude", HeadlessClaudeBackend(ctx.headless, argv=ctx.headless_argv).child_env(),
+                    ctx.headless.pass_api_key_to_agent))
+    return out
+
+
 def check_auth_mode(ctx: DoctorContext) -> list[CheckResult]:
-    """Auth mode as the AGENT will see it (its child env), plus the server-mode rule."""
+    """Auth mode as each AGENT will see it (its child env), plus the server-mode rule."""
     title = "Agent auth mode"
-    if not ctx.acp_routed:
-        return [_ok("auth_mode", title, "no step is routed to acp; not applicable")]
-    mode = detect_auth_mode(AcpBackend(ctx.acp, argv=ctx.agent_argv).child_env())
+    backends = _agent_backends(ctx)
+    if not backends:
+        return [_ok("auth_mode", title, "no step is routed to an agent backend; not applicable")]
+    deployment = ctx.authoring.deployment
+    modes = {label: detect_auth_mode(env) for label, env, _ in backends}
     out: list[CheckResult] = []
-    if ctx.authoring.deployment == "server" and mode == "local_user_cli":
+    bad = [label for label, mode in modes.items() if deployment == "server" and mode == "local_user_cli"]
+    if bad:
         out.append(_bad("auth_mode", title,
-                        "deployment=server but the agent would use a local user login (local_user_cli)", _DEPLOY_FIX))
+                        f"deployment=server but {', '.join(bad)} would use a local user login (local_user_cli)", _DEPLOY_FIX))
     else:
-        out.append(_ok("auth_mode", title, f"{mode} (deployment={ctx.authoring.deployment})"))
+        out.append(_ok("auth_mode", title, ", ".join(f"{label}: {m}" for label, m in modes.items()) + f" (deployment={deployment})"))
 
     key_in_env = bool(os.environ.get("ANTHROPIC_API_KEY"))
-    passes = ctx.acp.pass_api_key_to_agent
-    expects_plan = ctx.authoring.deployment == "local" and not passes
     kt = "API key vs Claude plan"
-    if key_in_env and passes and ctx.authoring.deployment == "local":
-        out.append(_bad("api_key", kt,
-                        "ANTHROPIC_API_KEY will be passed to the agent: it bills the API key, not your Claude plan",
-                        "Unset AUTHORING_ACP_PASS_API_KEY_TO_AGENT to use your own Claude Code login", "warn"))
-    elif passes and not key_in_env:
-        out.append(_bad("api_key", kt,
-                        "AUTHORING_ACP_PASS_API_KEY_TO_AGENT is on but ANTHROPIC_API_KEY is not set; "
-                        "the agent falls back to a local login",
-                        "Set ANTHROPIC_API_KEY, or turn the flag off", "warn"))
-    elif key_in_env and expects_plan:
+    warns: list[CheckResult] = []
+    for label, _env, passes in backends:
+        if key_in_env and passes and deployment == "local":
+            warns.append(_bad("api_key", kt,
+                              f"ANTHROPIC_API_KEY will be passed to the {label} agent: it bills the API key, not your Claude plan",
+                              "Unset the PASS_API_KEY_TO_AGENT flag for that backend to use your own Claude Code login", "warn"))
+        elif passes and not key_in_env:
+            warns.append(_bad("api_key", kt,
+                              f"PASS_API_KEY_TO_AGENT is on for {label} but ANTHROPIC_API_KEY is not set; the agent falls back to a local login",
+                              "Set ANTHROPIC_API_KEY, or turn the flag off", "warn"))
+    if warns:
+        out.append(warns[0] if len(warns) == 1 else _bad("api_key", kt, " ".join(w.message for w in warns), warns[0].fix or "", "warn"))
+    elif key_in_env and deployment == "local" and not any(p for _, _, p in backends):
         out.append(_ok("api_key", kt, "ANTHROPIC_API_KEY is set for the API backend and is withheld from the agent"))
     else:
         out.append(_ok("api_key", kt, "consistent"))
@@ -146,8 +163,8 @@ def check_auth_mode(ctx: DoctorContext) -> list[CheckResult]:
 
 async def check_qa_tools_server(ctx: DoctorContext) -> CheckResult:
     title = "qa-tools MCP server"
-    if not ctx.acp_routed:
-        return _ok("qa_tools", title, "no step is routed to acp; not checked")
+    if not ctx.agent_routed:
+        return _ok("qa_tools", title, "no step is routed to an agent backend; not checked")
     from backend.src.qa_tools.tools import TOOL_NAMES
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
@@ -155,14 +172,17 @@ async def check_qa_tools_server(ctx: DoctorContext) -> CheckResult:
     run_dir = tempfile.mkdtemp(prefix="doctor-qa-tools-")
     env = {**os.environ, "QA_TOOLS_STEP": "plan", "QA_TOOLS_RUN_DIR": run_dir, "QA_TOOLS_TENANT_ID": "doctor"}
     params = StdioServerParameters(
-        command=ctx.acp.qa_tools_python or sys.executable,
+        command=(ctx.acp.qa_tools_python if ctx.acp_routed else ctx.headless.qa_tools_python) or sys.executable,
         args=["-m", "backend.src.qa_tools.server"], env=env, cwd=str(ctx.repo_root),
     )
     try:
         async def probe() -> tuple[str, ...]:
-            async with stdio_client(params) as (read, write), ClientSession(read, write) as s:
-                await s.initialize()
-                return tuple(t.name for t in (await s.list_tools()).tools)
+            # explicit errlog: the SDK's default is whatever sys.stderr was at ITS import time,
+            # which has no fileno() if that import happens under a captured stderr
+            with open(os.devnull, "w") as errlog:
+                async with stdio_client(params, errlog=errlog) as (read, write), ClientSession(read, write) as s:
+                    await s.initialize()
+                    return tuple(t.name for t in (await s.list_tools()).tools)
 
         tools = await asyncio.wait_for(probe(), ctx.timeout_s)
     except Exception as e:
