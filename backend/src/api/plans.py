@@ -12,6 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.src.agents.planner import persist_plan
 from backend.src.auth.api_key import require_tenant_access
 from backend.src.authoring.acp.errors import AcpError, acp_status
+from backend.src.authoring.persistence import (
+    build_audit_export,
+    link_plan_run,
+    provenance_for_cards,
+    record_run,
+)
 from backend.src.authoring.router import get_backend
 from backend.src.authoring.types import BackendUnavailableError, PlanInput
 from backend.src.db.models import TestCard
@@ -78,8 +84,14 @@ async def generate_plan(
     except AcpError as exc:
         raise HTTPException(status_code=acp_status(exc), detail=str(exc))
     plan = result.value
-    card_ids = await persist_plan(session, tenant_id=tenant_id, plan=plan)
+    run = await record_run(
+        session, tenant_id, "plan", result, subject=body.feature_area, doc_version=body.doc_version
+    )
+    card_ids = await persist_plan(session, tenant_id=tenant_id, plan=plan)  # commits the run row too
+    await link_plan_run(session, run.id, card_ids)
+    await session.commit()
     return {
+        "authoring_run_id": str(run.id),
         "test_card_ids": card_ids,
         "coverage_gaps": plan["coverage_gaps"],
         "clarification_flags": plan["clarification_flags"],
@@ -97,8 +109,10 @@ async def list_cards(
         stmt = stmt.where(TestCard.approval_status == approval_status)
     result = await session.execute(stmt)
     cards = result.scalars().all()
+    prov = await provenance_for_cards(session, tenant_id, list(cards))
     return [
         {
+            "provenance": prov[c.id],
             "id": str(c.id),
             "test_id": c.test_id,
             "title": c.title,
@@ -115,6 +129,13 @@ async def list_cards(
         }
         for c in cards
     ]
+
+
+@router.get("/{tenant_id}/audit-export")
+async def audit_export(tenant_id: str, session: AsyncSession = Depends(get_session)):
+    """Per card: traceability, which backend/agent/model authored the plan and spec, who
+    approved it. Cards that predate provenance tracking show null, never invented values."""
+    return await build_audit_export(session, tenant_id)
 
 
 @router.patch("/{tenant_id}/cards/{card_id}/review")

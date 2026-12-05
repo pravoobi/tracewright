@@ -71,5 +71,9 @@ def auth_session_path(tenant_id: str, environment_id: str) -> str:
     return str(PurePosixPath("auth-sessions") / tenant_id / f"{environment_id}.enc")
 
 
+def authoring_transcript_path(tenant_id: str, run_id: str) -> str:
+    return str(PurePosixPath("authoring-transcripts") / tenant_id / f"{run_id}.jsonl")
+
+
 def registry_path(tenant_id: str, environment_id: str) -> str:
     return str(PurePosixPath("registries") / tenant_id / f"{environment_id}.json")
