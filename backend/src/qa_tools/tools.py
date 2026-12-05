@@ -218,7 +218,7 @@ class QaTools:
             raise ToolRejected("too many invalid submissions: this step has failed and no more submissions are accepted")
         try:
             model = SUBMIT_SCHEMAS[step].model_validate(payload)
-            value = model.model_dump(mode="json")
+            value = model.model_dump(mode="json", exclude_none=True)
             if step == "generate":
                 value["code"] = await self._check_spec(value)
         except ValidationError as e:

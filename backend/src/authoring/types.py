@@ -52,6 +52,8 @@ class Provenance:
     model_id: str | None = None
     # None for the api backend: there is no agent transcript to hash.
     transcript_hash: str | None = None
+    # Local path of the full agent transcript (kept locally; lineage stores only its hash).
+    transcript_path: str | None = None
     tool_call_count: int = 0
     denied_tool_requests: int = 0
     cache_hit: bool = False
@@ -81,6 +83,9 @@ class GenerateInput:
     tenant_id: str
     test_card: dict[str, Any]
     registry: Any  # AppModelRegistry
+    # Needed by agent backends for the live-app tools; the API path ignores them.
+    environment_id: str | None = None
+    base_url: str | None = None
 
 
 @dataclass

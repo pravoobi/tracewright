@@ -97,8 +97,18 @@ def test_router_defaults_to_api():
         assert router.get_backend(feature).id == "api"
 
 
-@pytest.mark.parametrize("value", ["acp", "headless-claude", "bogus"])
+@pytest.mark.parametrize("value", ["headless-claude", "bogus"])
 def test_router_rejects_unavailable_backends(monkeypatch, value):
     monkeypatch.setattr(settings, "authoring_plan_backend", value)
     with pytest.raises(BackendUnavailableError):
         router.get_backend("plan")
+
+
+def test_router_serves_acp_for_plan_and_generate_but_not_heal(monkeypatch):
+    monkeypatch.setattr(settings, "authoring_plan_backend", "acp")
+    monkeypatch.setattr(settings, "authoring_generate_backend", "acp")
+    monkeypatch.setattr(settings, "authoring_heal_backend", "acp")
+    assert router.get_backend("plan").id == "acp"
+    assert router.get_backend("generate") is router.get_backend("plan")  # one shared instance
+    with pytest.raises(BackendUnavailableError):
+        router.get_backend("heal")
