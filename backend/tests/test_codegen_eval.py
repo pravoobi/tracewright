@@ -67,6 +67,35 @@ def test_strip_code_fences():
     assert strip_code_fences(f"Here is the fixed file:\n\n```ts\n{body}\n```\n\nI renamed the variable.") == body
 
 
+def test_strip_code_fences_drops_unfenced_leading_prose():
+    from backend.src.agents.generator.codegen import strip_code_fences
+
+    file_ = "// Test Card: TC-004\nimport { test } from '../fixtures/x';\n\ntest('a', async () => {});"
+    reply = (
+        "The errors occur because the page-object locators are **properties**, not methods.\n"
+        "They must be accessed directly.\n\n" + file_
+    )
+    assert strip_code_fences(reply) == file_
+    # starting at an import works too
+    imp = "import { test } from '../fixtures/x';\ntest('a', async () => {});"
+    assert strip_code_fences("Fixed:\n" + imp) == imp
+    # prose lines may end in "," or ")" (e.g. "...(already-evaluated locators),")
+    assert strip_code_fences("They are properties (already evaluated),\nnot methods (see docs)\n" + imp) == imp
+    # a clean file, and a file with no recognizable code start, are untouched
+    assert strip_code_fences(file_) == file_
+    assert strip_code_fences("just words, nothing to extract") == "just words, nothing to extract"
+    # code-looking text before the first start line is not discarded
+    mixed = "foo();\n" + file_
+    assert strip_code_fences(mixed) == mixed
+
+
+def test_codegen_prompt_says_locators_are_getters():
+    from backend.src.agents.generator.codegen import _CODEGEN_SYSTEM
+
+    assert "never `checkoutPage.placeOrderButton()`" in _CODEGEN_SYSTEM
+    assert "new CheckoutPage(page)" in _CODEGEN_SYSTEM
+
+
 def test_import_menu_lists_exact_specifiers():
     from backend.src.agents.generator.codegen import import_menu
 

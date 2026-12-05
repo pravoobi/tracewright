@@ -143,6 +143,12 @@ Rules:
   invent a different property name (e.g. `.url`) — it does not exist on the page-object
   classes and will fail to compile.
 - Follow Page Object Model (POM) pattern.
+- Page-object members are property getters that already return a Playwright Locator: write
+  `checkoutPage.placeOrderButton`, never `checkoutPage.placeOrderButton()` or
+  `checkoutPage.placeOrderButton(page)` (a Locator is not callable and will not compile).
+  Create a page object with `new CheckoutPage(page)`, passing the `page` fixture only to the
+  constructor. The registry's `locators` strings describe what each getter resolves to; do not
+  copy them into the test.
 - Import from the shared page-objects directory.
 - If the test card's preconditions require an authenticated user (most do), import
   `test` and `expect` from `../fixtures/authenticated-cart.fixture` — NOT from
@@ -248,6 +254,25 @@ def strip_code_fences(code: str) -> str:
     blocks = re.findall(r"```[A-Za-z]*[ \t]*\r?\n(.*?)\r?\n?```", text, re.DOTALL)
     if blocks:
         return max(blocks, key=len)
+    return _drop_leading_prose(code)
+
+
+# First line of a TypeScript test file: a comment, an import, or a declaration.
+_CODE_START = re.compile(r"^\s*(//|/\*|import\s|export\s|const\s|let\s|test(\.|\())")
+
+
+def _drop_leading_prose(code: str) -> str:
+    """A corrective reply may open with an unfenced explanation ("The errors occur
+    because ...") before the file. `tsc` then rejects the whole file (TS1434) even
+    though the code is right. Drop lines before the first line that looks like code,
+    only when everything before it is prose (no line that ends like a statement)."""
+    lines = code.split("\n")
+    for i, line in enumerate(lines):
+        if _CODE_START.match(line):
+            prefix = lines[:i]
+            if i and not any(p.rstrip().endswith((";", "{", "}")) for p in prefix):
+                return "\n".join(lines[i:]).lstrip("\n")
+            return code
     return code
 
 
