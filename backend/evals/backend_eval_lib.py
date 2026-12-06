@@ -82,6 +82,8 @@ def plan_section(cases: list[dict[str, Any]]) -> dict[str, Any]:
     errors = [c for c in cases if c.get("error")]
     summary = plan_aggregate(scored) if scored else {}
     failures = plan_gate(summary) if scored else ["no plan case completed"]
+    # a run without the planted-judgement cases (smoke) did not measure these: not a failure
+    failures = [f for f in failures if not f.startswith("planted_pass_rate None")]
     if errors:
         failures.append(f"{len(errors)} case(s) errored: " + "; ".join(f"{c['name']}: {c['error'][:80]}" for c in errors))
     return {"summary": summary, "gate_failures": failures, "cases": cases, **_totals(cases)}
@@ -161,7 +163,8 @@ def render_markdown(results: dict[str, Any]) -> str:
           + (f". **Stopped early:** {results['aborted']}" if results.get("aborted") else "") + ".", ""]
     L += ["Single run per backend. LLM output is nondeterministic and the demo app has a known flaky test (TC-018),",
           "so differences of one card are noise. Cost is each backend's own figure where it gives one (`reported`; notional",
-          "on a subscription), else a list-price estimate from token counts (`+` = some steps unknown).", ""]
+          "on a subscription); for `api` it is the product's own cost recorder (tokens x its price table, an estimate);",
+          "`+` = some steps had no figure.", ""]
     L += ["## Verdicts", "", "| Backend | Plan | Generate | Safety |", "|---|---|---|---|"]
     for bid, x in v.items():
         L.append(f"| `{bid}` | {x['plan'][0]} | {x['generate'][0]} | {x['safety'][0]} |")

@@ -64,7 +64,8 @@ def parse_generate_scope(text: str, backends: list[str]) -> dict[str, int | None
 
 
 class ApiCost:
-    """Collects litellm's own per-call cost for the api backend (steps run one at a time)."""
+    """Collects the product's own per-call cost record (llm/cost.py: tokens x its price table,
+    an ESTIMATE) for the api backend. Steps run one at a time, so each step takes what accrued."""
 
     def __init__(self) -> None:
         self.usd = 0.0
@@ -72,17 +73,17 @@ class ApiCost:
         self.seen = False
 
     def install(self) -> None:
-        import litellm
+        from backend.src.llm import client, cost
 
-        def on_success(kwargs, response, start, end):  # noqa: ANN001
-            cost = kwargs.get("response_cost")
-            if isinstance(cost, (int, float)):
-                self.usd += float(cost)
-                self.seen = True
-            usage = getattr(response, "usage", None)
-            self.tokens += int(getattr(usage, "total_tokens", 0) or 0)
+        real = client.record_llm_call
 
-        litellm.success_callback = [*litellm.success_callback, on_success]
+        async def recording(tenant_id, feature, model, input_tokens, output_tokens, *a, **kw):  # noqa: ANN001
+            self.usd += cost._estimate_usd(model, input_tokens, output_tokens)
+            self.tokens += int(input_tokens) + int(output_tokens)
+            self.seen = True
+            return await real(tenant_id, feature, model, input_tokens, output_tokens, *a, **kw)
+
+        client.record_llm_call = recording
 
     def take(self) -> tuple[float | None, int]:
         out = (self.usd if self.seen else None), self.tokens
@@ -119,9 +120,8 @@ async def timed_step(coro, bid: str, api_cost: ApiCost, budget: lib.Budget) -> t
             meta["violation"] = str(e)[:200]
     meta["seconds"] = round(time.monotonic() - started, 1)
     if bid == "api":
-        await asyncio.sleep(0.5)  # litellm logs success callbacks just after the call returns
         usd, tokens = api_cost.take()
-        meta.update(cost_usd=usd, tokens=tokens, cost_source="reported" if usd is not None else "unknown")
+        meta.update(cost_usd=usd, tokens=tokens, cost_source="estimated" if usd is not None else "unknown")
         meta["model"] = result.provenance.model_id if result else None
     else:
         usage = result.usage if result else None
