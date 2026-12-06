@@ -32,6 +32,7 @@ class DoctorContext:
     acp: AcpSettings
     authoring: AuthoringSettings
     repo_root: Path = REPO_ROOT
+    project_dir: Path = field(default_factory=Path.cwd)  # where `qa init` wrote client configs
     agent_argv: list[str] | None = None  # tests inject a fake agent command
     headless: HeadlessSettings = field(default_factory=HeadlessSettings)
     headless_argv: list[str] | None = None  # tests inject a fake `claude`

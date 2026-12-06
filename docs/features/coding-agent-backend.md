@@ -281,6 +281,17 @@ returns a short trace summary), `explore_page`, `verify_locator`, `resize_viewpo
 
 `qa init` offers to register it in `.mcp.json` (Claude Code), `.cursor/mcp.json` and `.codex/config.toml`.
 
+**As built (Phase 7).** `backend/src/dev_mcp/` (server `tracewright`), started with `qa mcp`.
+- Separate from `qa-tools`: never in an authoring agent's `--mcp-config`; no `submit_*`; writes nothing to the repo.
+- Config is `QA_MCP_*` env only (`TENANT_ID` required; `ENVIRONMENT_ID`, `BASE_URL`, `SCAFFOLD_DIR`, `STORAGE_STATE_PATH`, `RUN_TIMEOUT_S`). No tool takes a tenant argument.
+- `list_requirements`, `get_requirement`, `get_test_plan`: tenant-scoped reads (approved chunks only, `limit` 1-100, 200-char summaries).
+- `run_tests`: `node test-scaffold/node_modules/@playwright/test/cli.js test --reporter=json`, argv list (no shell, no `.cmd` shim). Only a `TC-...` id (exact match, `TC-1` does not run `TC-10`) and a named environment are accepted. The child env drops anything named like a key/secret/token/password. Output is a summary: counts, up to 20 failures with 300-char errors, `failures_truncated`.
+- `explore_page`, `verify_locator`, `resize_viewport`: delegate to `QaTools`, so they keep its guards (same origin only, one-element verification). `perform_action` is deliberately not exposed.
+- `propose_heal`: listed, returns `not_implemented` (the healer is v2); it applies nothing.
+- `qa init [--client claude|cursor|codex|all] --tenant-id T [--environment-id E] [--base-url U] [--dir D] [--yes] [--dry-run]`: merges the entry into `.mcp.json`, `.cursor/mcp.json`, `.codex/config.toml`. Idempotent; shows a diff and asks per file (non-interactive without `--yes` writes nothing); refuses unparseable files and writes nothing; Codex TOML is edited as text so comments and other tables survive, and the result is re-parsed and compared before writing. The entry holds an absolute Python path and the tenant id, no secrets.
+- Doctor: `qa mcp registrations` warns when a registered Python path no longer exists.
+- Not verifiable here: Cursor and Codex themselves (files are checked against their documented shapes only).
+
 ## 5. Build order
 
 Each phase: own branch, plan mode first, tests green, one commit. Don't start the next phase

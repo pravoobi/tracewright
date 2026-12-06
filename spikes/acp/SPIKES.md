@@ -164,3 +164,14 @@ Answers open items 1 and 2 above. Tested against adapter 0.114.0 with no `sessio
 - `result` events carry `permission_denials`, `modelUsage` (per model tokens), `total_cost_usd`, `subtype`
   (`success`, `error_max_budget_usd` expected for the budget cap; the budget case is only tested against the fake).
 - Each content block of one assistant message is a separate event with the same `message.id`: count turns by id.
+
+
+## 11. Phase 7 findings (`qa mcp` / `qa init`; no model calls)
+
+- `claude mcp list` reads the `.mcp.json` that `qa init` wrote and shows the server as
+  "Pending approval (run `claude` to approve)": Claude Code asks the user to trust a project-scoped
+  server once. `qa init` cannot and should not bypass that.
+- The server itself was verified with a real MCP stdio client started from the written entry
+  (8 tools, schema rejection, `isError` on a bad `test_id`).
+- Real Playwright via `run_tests` with a non-matching card id returns a valid empty JSON report
+  (0 tests), not an error.
