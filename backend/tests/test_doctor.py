@@ -113,7 +113,8 @@ def test_build_context_turns_a_bad_setting_into_a_failed_check(monkeypatch):
     (ALL_API, "pass"), (PLAN_ACP, "pass"),
     ({**ALL_API, "heal": "acp"}, "fail"),            # heal is not served by acp
     ({**ALL_API, "plan": "bogus"}, "fail"),
-    ({**ALL_API, "generate": "headless-claude"}, "fail"),  # Phase 6
+    ({**ALL_API, "generate": "headless-claude"}, "pass"),  # served since Phase 6
+    ({**ALL_API, "heal": "headless-claude"}, "fail"),
 ])
 def test_routing(make_ctx, routing, status):
     [r] = checks.check_routing(make_ctx(routing=routing))
@@ -293,7 +294,7 @@ def test_cli_exits_1_for_server_mode_with_a_local_login(make_ctx, stub_host_chec
     monkeypatch.setattr(runner, "build_context", lambda: make_ctx(deployment="server"))
     assert cli.main(["doctor"]) == 1
     out = capsys.readouterr().out
-    assert "[FAIL] Agent auth mode" in out and "fix:" in out and out.strip().endswith("1 failed, 0 warnings, 11 checks")
+    assert "[FAIL] Agent auth mode" in out and "fix:" in out and out.strip().endswith("1 failed, 0 warnings, 12 checks")
     monkeypatch.setattr(runner, "build_context", lambda: make_ctx(deployment="server"))
     assert cli.main(["doctor", "--json"]) == 1
     assert json.loads(capsys.readouterr().out)["ok"] is False
@@ -305,3 +306,84 @@ def test_cli_warnings_do_not_fail_the_run(make_ctx, stub_host_checks, monkeypatc
     assert cli.main(["doctor"]) == 0
     out = capsys.readouterr().out
     assert "[WARN] ACP agent" in out and "OK: 0 failed, 1 warnings" in out
+
+
+# --- headless-claude backend -------------------------------------------------------------------
+
+HEADLESS_ROUTED = {"plan": "headless-claude", "generate": "headless-claude", "heal": "api"}
+
+
+@pytest.fixture
+def make_hctx(tmp_path, monkeypatch):
+    from backend.src.authoring.headless.settings import HeadlessSettings
+
+    def make(scenario=None, routing=None, deployment="local", argv=None, **kw) -> DoctorContext:
+        path = tmp_path / "hscenario.json"
+        path.write_text(json.dumps({"use_qa_tools": False, **(scenario or {})}), encoding="utf-8")
+        monkeypatch.setenv("FAKE_ACP_SCENARIO", str(path))
+        return DoctorContext(
+            routing=routing or HEADLESS_ROUTED, acp=AcpSettings(), authoring=AuthoringSettings(deployment=deployment),
+            headless=HeadlessSettings(**kw), repo_root=Path(__file__).resolve().parents[2],
+            headless_argv=argv or [sys.executable, str(Path(__file__).parent / "fixtures" / "fake_claude.py")], timeout_s=60,
+        )
+
+    return make
+
+
+async def test_headless_preflight_passes_for_a_logged_in_current_cli(make_hctx):
+    from backend.src.doctor import headless_preflight
+
+    results = await headless_preflight.check_headless(make_hctx())
+    assert [(r.id, r.status) for r in results] == [("headless_cli", "pass"), ("headless_auth", "pass")]
+    assert "someone@example.com" not in json.dumps([r.to_dict() for r in results])  # never echo the account
+
+
+async def test_headless_preflight_skipped_when_not_routed(make_hctx):
+    from backend.src.doctor import headless_preflight
+
+    [r] = await headless_preflight.check_headless(make_hctx(routing=ALL_API))
+    assert r.status == "pass" and "not checked" in r.message
+
+
+async def test_headless_cli_missing_or_too_old_fails(make_hctx):
+    from backend.src.doctor import headless_preflight
+
+    [missing] = await headless_preflight.check_headless(make_hctx(argv=["definitely-not-claude-xyz"]))
+    assert missing.status == "fail" and "on PATH" in missing.fix
+    [old] = await headless_preflight.check_headless(make_hctx(scenario={"cli_version": "2.0.0"}))
+    assert old.status == "fail" and "2.1.336" in old.message and old.fix == "claude update"
+
+
+async def test_headless_login_fails_in_local_mode_only(make_hctx, monkeypatch):
+    from backend.src.doctor import headless_preflight
+
+    out = await headless_preflight.check_headless(make_hctx(scenario={"auth_status": "unauthenticated"}))
+    assert by_id(out, "headless_auth").status == "fail" and '"claude"' in by_id(out, "headless_auth").fix
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    keyed = await headless_preflight.check_headless(
+        make_hctx(scenario={"auth_status": "unauthenticated"}, pass_api_key_to_agent=True))
+    assert by_id(keyed, "headless_auth").status == "pass"  # the local login is not the credential in use
+
+
+def test_server_mode_fails_a_headless_backend_on_a_local_login(make_hctx, monkeypatch):
+    r = by_id(checks.check_auth_mode(make_hctx(deployment="server")), "auth_mode")
+    assert r.status == "fail" and "headless-claude" in r.message
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    ok = by_id(checks.check_auth_mode(make_hctx(deployment="server", pass_api_key_to_agent=True)), "auth_mode")
+    assert ok.status == "pass" and "headless-claude: api_key" in ok.message
+
+
+def test_key_warnings_name_the_backend(make_hctx, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    r = by_id(checks.check_auth_mode(make_hctx(pass_api_key_to_agent=True)), "api_key")
+    assert r.status == "warn" and "headless-claude" in r.message
+
+
+async def test_qa_tools_server_is_checked_for_headless_too(make_hctx):
+    assert (await checks.check_qa_tools_server(make_hctx())).status == "pass"
+
+
+async def test_runner_includes_the_headless_checks(make_hctx, stub_host_checks):
+    report = await runner.run_doctor(make_hctx())
+    assert report.ok, [c for c in report.checks if c.status == "fail"]
+    assert {"headless_cli", "headless_auth", "qa_tools"} <= {c.id for c in report.checks}

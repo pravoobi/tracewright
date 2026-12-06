@@ -146,6 +146,37 @@ For environments where the ACP adapter can't be installed. Same tools and same s
 stream plus a wall-clock timeout. Auth failures show as exit code 1 with `is_error: true` and
 `api_error_status`/message (e.g. "Not logged in", 401). Pin a minimum CLI version.
 
+**As built (Phase 6).** `backend/src/authoring/headless/`; route a step with `AUTHORING_PLAN_BACKEND=headless-claude`
+(plan and generate; heal is not served by any agent backend yet). Shared code with `AcpBackend` lives in
+`authoring/agent_common.py` (plan/generate normalisation, qa-tools env, transcript, provenance), so the two
+backends cannot drift on the safety scan or the normaliser.
+- **Command**: `claude -p --output-format stream-json --verbose --strict-mcp-config --mcp-config <qa-tools only>
+  --tools "" --allowedTools "mcp__qa-tools__*" --permission-mode dontAsk --max-budget-usd N --no-session-persistence`,
+  run in the empty per-run scratch dir. The prompt goes in on **stdin** (a plan prompt carries retrieved context and
+  Windows limits a command line to ~32k characters). Verified against Claude Code 2.1.337 with one real plan
+  (init event: exactly the 8 qa-tools tools, one MCP server; cost $0.043).
+- **One prompt turn per step.** ACP re-prompts when the agent never submits; here that would need `--resume`, i.e. a
+  persisted session inside `~/.claude`, which we never touch. `--no-session-persistence` is always set. qa-tools' own
+  retry budget covers invalid submissions inside the turn. A run that ends without an accepted `submit_*` fails.
+- **Init-event guard**: if the `system/init` event shows any tool or MCP server beyond qa-tools (a future CLI
+  ignoring a flag), the process is killed and the step fails. This is the runtime check that `qa doctor` cannot do
+  (no model-free way to list tools in `-p` mode: `/mcp` is not answered locally there).
+- **Limits** (no `--max-turns` in the CLI): wall-clock timeout, tool-call count and assistant-turn count taken from
+  the stream (each kills the process), plus the CLI's own `--max-budget-usd` (`error_max_budget_usd` -> `StepLimitError`).
+- **Auth**: `result.is_error` with `api_error_status` 401/403, "Not logged in", "Invalid API key", or the synthetic
+  `authentication_failed` assistant message -> `AuthExpiredError` (same hint rules and 401 mapping as ACP).
+- **Denied attempts** = distinct tool_use blocks naming a tool outside the allowlist, or the CLI's
+  `permission_denials` count, whichever is larger.
+- **Version gate**: `claude --version` must be >= `AUTHORING_HEADLESS_MIN_CLI_VERSION` (default 2.1.336).
+- Env is built explicitly, like ACP: `ANTHROPIC_API_KEY` is withheld unless `AUTHORING_HEADLESS_PASS_API_KEY_TO_AGENT=true`.
+- Transcript = the raw stream-json events plus the argv and prompt sent; its hash goes to provenance. Provenance:
+  backend `headless-claude`, agent `claude-code <cli version>`, model = the one with most tokens in `modelUsage`.
+- `qa doctor` checks the CLI version, `claude auth status --json` (only the `loggedIn` flag is read; the response
+  also carries the account email/org) and the shared qa-tools/auth-mode/server-mode rules.
+- Tests: one contract suite runs against both backends (`test_authoring_agent_contract.py`, fake `claude` in
+  `tests/fixtures/fake_claude.py` + the real qa-tools server); headless-specific flags, guards and stream parsing in
+  `test_headless_backend.py`.
+
 ### 4.4 Authoring cache ("plan once, replay")
 
 Our CI already replays deterministically (committed Playwright code). The cache saves model calls

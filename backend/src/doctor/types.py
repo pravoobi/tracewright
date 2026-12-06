@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 from backend.src.authoring.acp.settings import AcpSettings
+from backend.src.authoring.headless.settings import HeadlessSettings
 from backend.src.authoring.settings import AuthoringSettings
 
 Status = Literal["pass", "warn", "fail"]
@@ -32,12 +33,22 @@ class DoctorContext:
     authoring: AuthoringSettings
     repo_root: Path = REPO_ROOT
     agent_argv: list[str] | None = None  # tests inject a fake agent command
+    headless: HeadlessSettings = field(default_factory=HeadlessSettings)
+    headless_argv: list[str] | None = None  # tests inject a fake `claude`
     config_error: str | None = None
     timeout_s: float = 90.0
 
     @property
     def acp_routed(self) -> bool:
         return "acp" in self.routing.values()
+
+    @property
+    def headless_routed(self) -> bool:
+        return "headless-claude" in self.routing.values()
+
+    @property
+    def agent_routed(self) -> bool:
+        return self.acp_routed or self.headless_routed
 
 
 @dataclass
