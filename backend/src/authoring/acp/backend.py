@@ -86,6 +86,7 @@ class AcpBackend(AgentStepBackend):
     async def _run_step(
         self, step: str, prompt_text: str, template: str, *, tenant_id: str, timeout: float,
         registry: Any = None, environment_id: str | None = None, base_url: str | None = None,
+        storage_state_path: str | None = None,
     ) -> Outcome:
         s = self._s
         run_id, run_dir = self.new_run_dir()
@@ -94,7 +95,8 @@ class AcpBackend(AgentStepBackend):
         started = now()
         child_env = self.child_env()
         auth_mode = detect_auth_mode(child_env)
-        qa_env = self.qa_env(step, run_dir, tenant_id, registry=registry, environment_id=environment_id, base_url=base_url)
+        qa_env = self.qa_env(step, run_dir, tenant_id, registry=registry, environment_id=environment_id, base_url=base_url,
+                          storage_state_path=storage_state_path)
 
         conn: protocol.AcpConnection
         async def on_request(method: str, params: dict[str, Any]) -> Any:

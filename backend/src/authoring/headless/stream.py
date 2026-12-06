@@ -105,8 +105,12 @@ def usage_from_result(result: dict[str, Any]) -> dict[str, Any] | None:
         return None
     inp, out = int(u.get("input_tokens") or 0), int(u.get("output_tokens") or 0)
     read, write = int(u.get("cache_read_input_tokens") or 0), int(u.get("cache_creation_input_tokens") or 0)
-    return {"inputTokens": inp, "outputTokens": out, "cachedReadTokens": read, "cachedWriteTokens": write,
-            "totalTokens": inp + out + read + write}
+    usage = {"inputTokens": inp, "outputTokens": out, "cachedReadTokens": read, "cachedWriteTokens": write,
+             "totalTokens": inp + out + read + write}
+    cost = result.get("total_cost_usd")
+    if isinstance(cost, (int, float)) and not isinstance(cost, bool):
+        usage["costUsd"] = float(cost)  # the CLI's own (notional on a subscription) figure
+    return usage
 
 
 def main_model(result: dict[str, Any], fallback: str | None) -> str | None:
