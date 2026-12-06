@@ -51,6 +51,7 @@ dependencies = [
     "playwright>=1.61.0",
     "argon2-cffi>=25.1.0",
     "mcp>=1.2.0,<2",
+    "tomli-w>=1.0.0",
 ]
 
 [project.optional-dependencies]

@@ -33,6 +33,7 @@ async def run_doctor(ctx: DoctorContext) -> Report:
         *checks.check_routing(ctx),
         checks.check_node(ctx),
         checks.check_scaffold(ctx),
+        checks.check_dev_mcp(ctx),
         await checks.check_browsers(ctx),
         *checks.check_auth_mode(ctx),
         await checks.check_qa_tools_server(ctx),

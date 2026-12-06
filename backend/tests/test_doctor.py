@@ -294,7 +294,7 @@ def test_cli_exits_1_for_server_mode_with_a_local_login(make_ctx, stub_host_chec
     monkeypatch.setattr(runner, "build_context", lambda: make_ctx(deployment="server"))
     assert cli.main(["doctor"]) == 1
     out = capsys.readouterr().out
-    assert "[FAIL] Agent auth mode" in out and "fix:" in out and out.strip().endswith("1 failed, 0 warnings, 12 checks")
+    assert "[FAIL] Agent auth mode" in out and "fix:" in out and out.strip().endswith("1 failed, 0 warnings, 13 checks")
     monkeypatch.setattr(runner, "build_context", lambda: make_ctx(deployment="server"))
     assert cli.main(["doctor", "--json"]) == 1
     assert json.loads(capsys.readouterr().out)["ok"] is False
@@ -387,3 +387,27 @@ async def test_runner_includes_the_headless_checks(make_hctx, stub_host_checks):
     report = await runner.run_doctor(make_hctx())
     assert report.ok, [c for c in report.checks if c.status == "fail"]
     assert {"headless_cli", "headless_auth", "qa_tools"} <= {c.id for c in report.checks}
+
+
+# -- qa mcp registrations (Phase 7) ----------------------------------------------------
+
+def _dev_ctx(project_dir):
+    return DoctorContext(routing=ALL_API, acp=AcpSettings(), authoring=AuthoringSettings(), project_dir=project_dir)
+
+
+def test_dev_mcp_not_registered_is_a_pass(tmp_path):
+    r = checks.check_dev_mcp(_dev_ctx(tmp_path))
+    assert r.status == "pass" and "not registered" in r.message
+
+
+def test_dev_mcp_registered_is_a_pass(tmp_path):
+    cli.main(["init", "--tenant-id", "t", "--dir", str(tmp_path), "--yes", "--client", "claude"])
+    r = checks.check_dev_mcp(_dev_ctx(tmp_path))
+    assert r.status == "pass" and "claude" in r.message
+
+
+def test_dev_mcp_stale_python_path_warns(tmp_path):
+    (tmp_path / ".mcp.json").write_text(json.dumps(
+        {"mcpServers": {"tracewright": {"command": str(tmp_path / "gone" / "python.exe"), "args": []}}}), encoding="utf-8")
+    r = checks.check_dev_mcp(_dev_ctx(tmp_path))
+    assert r.status == "warn" and "claude" in r.message and "qa init" in r.fix

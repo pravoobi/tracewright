@@ -193,3 +193,21 @@ async def check_qa_tools_server(ctx: DoctorContext) -> CheckResult:
     if tools != TOOL_NAMES:
         return _bad("qa_tools", title, f"unexpected tool set: {', '.join(tools)}", "Reinstall; the tool allowlist is fixed")
     return _ok("qa_tools", title, f"{len(tools)} tools: {', '.join(tools)}")
+
+
+# -- qa mcp registrations ---------------------------------------------------------
+
+def check_dev_mcp(ctx: DoctorContext) -> CheckResult:
+    """Warn when a client config written by `qa init` points at a Python that is gone."""
+    from backend.src.dev_mcp import register
+
+    title = "qa mcp registrations"
+    found = {c: register.registered_command(c, ctx.project_dir) for c in register.CLIENT_FILES}
+    found = {c: cmd for c, cmd in found.items() if cmd}
+    if not found:
+        return _ok("dev_mcp", title, "not registered in this directory (optional: qa init)")
+    stale = [c for c, cmd in found.items() if not Path(cmd).exists() and not shutil.which(cmd)]
+    if stale:
+        return _bad("dev_mcp", title, f"{', '.join(stale)}: the registered Python no longer exists",
+                    "Re-run: qa init --yes (refreshes the entry)", status="warn")
+    return _ok("dev_mcp", title, f"registered for {', '.join(found)}")
