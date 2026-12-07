@@ -24,6 +24,7 @@ class QaToolsConfig:
     environment_id: str | None = None
     base_url: str | None = None
     registry_path: Path | None = None  # AppModelRegistry.to_dict() JSON (generate step)
+    storage_state_path: Path | None = None  # EVAL ONLY: plaintext state of the demo app's public login
     max_retries: int = 2  # invalid submit_* retries after the first attempt (spec §4.2)
 
     @classmethod
@@ -49,5 +50,6 @@ class QaToolsConfig:
             environment_id=env.get("QA_TOOLS_ENVIRONMENT_ID") or None,
             base_url=env.get("QA_TOOLS_BASE_URL") or None,
             registry_path=Path(registry) if registry else None,
+            storage_state_path=Path(env["QA_TOOLS_STORAGE_STATE_PATH"]) if env.get("QA_TOOLS_STORAGE_STATE_PATH") else None,
             max_retries=max_retries,
         )

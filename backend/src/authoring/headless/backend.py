@@ -141,6 +141,7 @@ class HeadlessClaudeBackend(AgentStepBackend):
     async def _run_step(
         self, step: str, prompt_text: str, template: str, *, tenant_id: str, timeout: float,
         registry: Any = None, environment_id: str | None = None, base_url: str | None = None,
+        storage_state_path: str | None = None,
     ) -> Outcome:
         s = self._s
         version = await self._require_version()
@@ -150,7 +151,8 @@ class HeadlessClaudeBackend(AgentStepBackend):
         started = now()
         child_env = self.child_env()
         auth_mode = detect_auth_mode(child_env)
-        qa_env = self.qa_env(step, run_dir, tenant_id, registry=registry, environment_id=environment_id, base_url=base_url)
+        qa_env = self.qa_env(step, run_dir, tenant_id, registry=registry, environment_id=environment_id, base_url=base_url,
+                          storage_state_path=storage_state_path)
         config_path = run_dir / "mcp.json"
         config_path.write_text(json.dumps(self.mcp_config(qa_env)), encoding="utf-8")
         cmd = self.build_command(config_path)

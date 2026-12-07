@@ -122,13 +122,14 @@ class AgentStepBackend:
     async def _run_step(
         self, step: str, prompt_text: str, template: str, *, tenant_id: str, timeout: float,
         registry: Any = None, environment_id: str | None = None, base_url: str | None = None,
+        storage_state_path: str | None = None,
     ) -> Outcome:
         raise NotImplementedError
 
     async def plan(self, input: PlanInput) -> StepResult[TestPlan]:
         from backend.src.knowledge.retrieval import retrieve_for_planning
 
-        context = await retrieve_for_planning(
+        context = input.context if input.context is not None else await retrieve_for_planning(
             input.session, query=input.feature_area, tenant_id=input.tenant_id, top_k=input.top_k,
             include_bugs=True, bug_severity_filter=["P0", "P1", "Sev1", "Sev2", "1", "2"],
         )
@@ -147,6 +148,7 @@ class AgentStepBackend:
             "generate", prompts.spec_prompt(input.test_card, input.registry), prompts.spec_template(),
             tenant_id=input.tenant_id, timeout=self.generate_timeout_s,
             registry=input.registry, environment_id=input.environment_id, base_url=input.base_url,
+            storage_state_path=input.storage_state_path,
         )
         # The API path prepends the metadata header and scans the whole file; so do we.
         full = codegen._build_metadata_header(input.test_card) + "\n\n" + out.value["code"]
@@ -178,13 +180,15 @@ class AgentStepBackend:
     @staticmethod
     def qa_env(
         step: str, run_dir: Path, tenant_id: str, *, registry: Any = None,
-        environment_id: str | None = None, base_url: str | None = None,
+        environment_id: str | None = None, base_url: str | None = None, storage_state_path: str | None = None,
     ) -> dict[str, str]:
         env = {"QA_TOOLS_STEP": step, "QA_TOOLS_RUN_DIR": str(run_dir), "QA_TOOLS_TENANT_ID": tenant_id}
         if environment_id:
             env["QA_TOOLS_ENVIRONMENT_ID"] = environment_id
         if base_url:
             env["QA_TOOLS_BASE_URL"] = base_url
+        if storage_state_path:
+            env["QA_TOOLS_STORAGE_STATE_PATH"] = storage_state_path
         if registry is not None:
             reg_path = run_dir / "registry.json"
             reg_path.write_text(json.dumps(registry.to_dict()), encoding="utf-8")
