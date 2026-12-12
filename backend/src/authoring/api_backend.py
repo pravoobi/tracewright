@@ -55,13 +55,18 @@ class ApiBackend:
 
     async def plan(self, input: PlanInput) -> StepResult[TestPlan]:
         started = _now()
-        plan = await planner.generate_test_plan(
-            input.session,
-            tenant_id=input.tenant_id,
-            feature_area=input.feature_area,
-            doc_version=input.doc_version,
-            top_k=input.top_k,
-        )
+        if input.context is not None:  # eval: golden context instead of retrieval
+            plan = await planner.plan_from_context(
+                input.tenant_id, input.feature_area, input.doc_version, input.context
+            )
+        else:
+            plan = await planner.generate_test_plan(
+                input.session,
+                tenant_id=input.tenant_id,
+                feature_area=input.feature_area,
+                doc_version=input.doc_version,
+                top_k=input.top_k,
+            )
         return StepResult(plan, self._provenance(planner._SYSTEM_PROMPT, started))
 
     async def generate(self, input: GenerateInput) -> StepResult[PlaywrightSpec]:

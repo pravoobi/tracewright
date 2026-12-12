@@ -67,3 +67,7 @@ backend/evals/results/specs-latest/
 backend/evals/results/classification-latest.json
 backend/evals/results/planner-latest.json
 test-scaffold/.typecheck/
+
+# backend eval: generated per run (the full-run JSON is committed with its doc)
+backend/evals/results/backend-specs/
+backend/evals/results/backend-eval-smoke.json

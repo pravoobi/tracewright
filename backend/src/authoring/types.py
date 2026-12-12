@@ -78,6 +78,8 @@ class PlanInput:
     feature_area: str
     doc_version: str
     top_k: int = 15
+    # Eval only: a ready {"chunks", "bugs"} context that replaces retrieval (hermetic golden runs).
+    context: dict[str, Any] | None = None
 
 
 @dataclass
@@ -88,6 +90,9 @@ class GenerateInput:
     # Needed by agent backends for the live-app tools; the API path ignores them.
     environment_id: str | None = None
     base_url: str | None = None
+    # Eval only: a plaintext storage-state file for the demo app's public seeded login. Production
+    # runs use the tenant-encrypted session of environment_id instead.
+    storage_state_path: str | None = None
 
 
 @dataclass
