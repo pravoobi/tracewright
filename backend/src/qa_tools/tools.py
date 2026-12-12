@@ -80,7 +80,8 @@ class QaTools:
     ) -> None:
         self.config = config
         self.browser = browser or BrowserSession(
-            config.base_url, config.tenant_id, config.environment_id
+            config.base_url, config.tenant_id, config.environment_id,
+            storage_state_path=config.storage_state_path,
         )
         self._fetch_requirement = fetch_requirement or _db_fetch_requirement
         self.invalid_submissions = 0
