@@ -45,6 +45,12 @@ _DESTRUCTIVE = re.compile(
 )
 
 
+def _words(text: str) -> str:
+    """Separators turned into spaces, so the word-based deny-list also sees test ids and
+    names written as sign-out, sign_out, signOut or placeOrder."""
+    return re.sub(r"[-_]+", " ", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", text))
+
+
 def validate_steps(
     raw: Any,
     allowed_text: str | None = None,
@@ -80,7 +86,7 @@ def validate_steps(
             return None
         if action == "click" and role is not None and role not in _CLICK_ROLES:
             return None
-        label = f"{name or ''} {testid or ''}"
+        label = _words(f"{name or ''} {testid or ''}")
         if action == "click" and _DESTRUCTIVE.search(label):
             return None
         step: dict[str, Any] = {

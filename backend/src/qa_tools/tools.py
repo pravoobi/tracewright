@@ -13,7 +13,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import re
 from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
@@ -176,8 +175,6 @@ class QaTools:
         # destructive-looking targets refused, fill values limited to inert text
         # (allowed_text="" => nothing is "quoted from the cards").
         steps = validate_steps([step], allowed_text="", url_ok=None)
-        if steps is not None and validate_steps([_word_split(step)], allowed_text="", url_ok=None) is None:
-            steps = None  # a hyphenated/camelCase target (sign-out, placeOrder) the deny-list missed
         if steps is None:
             raise ToolRejected(
                 "action refused: only fill/click on a role+name or testid target, fill values "
@@ -276,17 +273,6 @@ class QaTools:
 
     async def close(self) -> None:
         await self.browser.close()
-
-
-def _word_split(step: dict[str, Any]) -> dict[str, Any]:
-    """The deny-list in state_probe matches words ("sign out", "place order"), but test ids are
-    usually sign-out / sign_out / signOut. Re-vet a copy with the separators turned into spaces."""
-    def split(s: Any) -> Any:
-        if not isinstance(s, str):
-            return s
-        return re.sub(r"[-_]+", " ", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", s))
-
-    return {**step, "name": split(step.get("name")), "testid": split(step.get("testid"))}
 
 
 class _GateFailure(Exception):

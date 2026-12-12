@@ -294,3 +294,16 @@ def test_unresolved_page_object_members_flags_invented_locators():
         "const other = new Unknown(page); other.x;\n"
     )
     assert unresolved_page_object_members(code, reg) == ["CartPage.discountBanner"]
+
+
+def test_validate_steps_deny_list_sees_separated_and_camelcase_ids():
+    """Test ids are written sign-out / sign_out / signOut / placeOrder; the deny-list is word-based."""
+    from backend.src.agents.generator.state_probe import validate_steps
+
+    click = lambda **kw: [{"action": "click", "role": None, "name": None, "testid": None, **kw}]  # noqa: E731
+    for bad in ("sign-out", "sign_out", "signOut", "place-order-btn", "placeOrder", "delete_account", "logOut", "btn-pay"):
+        assert validate_steps(click(testid=bad)) is None, bad
+    assert validate_steps(click(role="button", name="Place-Order")) is None
+    # ordinary ids must still pass (no substring matching: payment is not pay, reset-password is a form field)
+    for ok in ("apply-discount-code", "add-to-cart", "payment-method", "cartTotal", "discount_input", "sender-name"):
+        assert validate_steps(click(testid=ok)), ok
